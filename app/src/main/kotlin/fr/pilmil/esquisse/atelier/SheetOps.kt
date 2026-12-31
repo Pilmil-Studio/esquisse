@@ -163,7 +163,7 @@ class SheetOps(
 
     /** Refusé (false) tant qu'un autre feuillet du carnet dépend de celui-ci. */
     suspend fun discardSheet(sheet: FeuilletEntry): Boolean = withContext(Dispatchers.IO) {
-        repository.deleteFeuillet(sheet.carnetId, sheet.meta.id)
+        repository.trashFeuillet(sheet.carnetId, sheet.meta.id)
     }
 
     suspend fun dependentSheets(sheet: FeuilletEntry): List<FeuilletEntry> =

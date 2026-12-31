@@ -1,0 +1,4 @@
+<resources>
+    <string name="brush_comparison_initial">초기값</string>
+    <string name="brush_comparison_edited">수정값</string>
+</resources>

@@ -248,4 +248,91 @@ class LibraryRepositoryTest {
         assertFalse(runBlocking { ops.discardSheet(source) })
         assertTrue(runBlocking { ops.discardSheet(linked) })
     }
+
+    @Test
+    fun existingNotebookStartsUnpinnedAndPinsSurviveReopenAndUnpinWithoutTouchingUpdatedAt() {
+        var now = 1_000L
+        val repo = LibraryRepository(tempFolder.newFolder("epingles-base")) {
+            now += 100L
+            now
+        }
+        val carnet = repo.createCarnet("Carnet existant")
+        val cid = carnet.meta.id
+        val s1 = repo.createFeuillet(cid, "Premier")!!
+        val s2 = repo.createFeuillet(cid, "Deuxième")!!
+        val s3 = repo.createFeuillet(cid, "Troisième")!!
+        val initialS2Updated = s2.meta.updatedAtMs
+
+        // Un carnet sans fichier compagnon démarre sans aucune épingle.
+        val pinsFile = File(carnet.dir, LibraryRepository.PINNED_SHEETS_FILE)
+        assertFalse(pinsFile.exists())
+        assertEquals(emptySet<String>(), repo.readPinnedSheetIds(cid))
+
+        // Épingler s2 persiste dans le fichier compagnon sans modifier updatedAtMs du feuillet.
+        assertEquals(setOf(s2.meta.id), repo.setFeuilletPinned(cid, s2.meta.id, true))
+        assertTrue(pinsFile.isFile)
+        assertEquals(initialS2Updated, repo.findFeuillet(cid, s2.meta.id)!!.meta.updatedAtMs)
+
+        // Réouverture d'une instance neuve du dépôt.
+        val reopened = LibraryRepository(repo.carnetsRoot.parentFile!!)
+        assertEquals(setOf(s2.meta.id), reopened.readPinnedSheetIds(cid))
+        val loadedCarnets = reopened.listCarnets()
+        assertEquals(setOf(s2.meta.id), reopened.readPinnedByCarnet(loadedCarnets)[cid])
+        assertEquals(
+            listOf(s2.meta.id, s3.meta.id, s1.meta.id),
+            SheetOrganizer.order(loadedCarnets.single().feuillets, SheetSort.RECENT, pinnedIds = reopened.readPinnedSheetIds(cid))
+                .map { it.meta.id },
+        )
+
+        // Action inverse (désépingler) : le feuillet retrouve sa place initiale dans le tri récent.
+        assertEquals(emptySet<String>(), reopened.setFeuilletPinned(cid, s2.meta.id, false))
+        val afterUnpin = LibraryRepository(repo.carnetsRoot.parentFile!!)
+        assertEquals(emptySet<String>(), afterUnpin.readPinnedSheetIds(cid))
+        assertEquals(
+            listOf(s3.meta.id, s2.meta.id, s1.meta.id),
+            SheetOrganizer.order(afterUnpin.listFeuillets(cid), SheetSort.RECENT, pinnedIds = afterUnpin.readPinnedSheetIds(cid))
+                .map { it.meta.id },
+        )
+    }
+
+    @Test
+    fun pinningVariantTargetsRootIgnoresStaleReferencesAndHandlesAdoptionDeletionAndCorruption() {
+        var now = 2_000L
+        val repo = LibraryRepository(tempFolder.newFolder("epingles-familles")) {
+            now += 50L
+            now
+        }
+        val carnet = repo.createCarnet("Études")
+        val cid = carnet.meta.id
+        val root = repo.createFeuillet(cid, "Portrait")!!
+        val variant = repo.createFeuillet(cid, "Portrait (variante)")!!
+        val solo = repo.createFeuillet(cid, "Paysage")!!
+        repo.setVariantInfo(cid, variant.meta.id, root.meta.id, 4, "Lumière soir")
+
+        // Épingler une variante enregistre la racine de sa famille.
+        assertEquals(setOf(root.meta.id), repo.setFeuilletPinned(cid, variant.meta.id, true))
+        assertEquals(setOf(root.meta.id), repo.readPinnedSheetIds(cid))
+
+        // Références obsolètes ou vides ignorées sans erreur.
+        val pinsFile = File(carnet.dir, LibraryRepository.PINNED_SHEETS_FILE)
+        pinsFile.writeText("""{"pinnedSheetIds": ["feuillet-absent", "${variant.meta.id}", "", "autre-absent"]}""")
+        assertEquals(setOf(root.meta.id), repo.readPinnedSheetIds(cid))
+
+        // L'adoption d'une variante conserve l'épingle sur la nouvelle racine de la famille.
+        assertTrue(repo.adoptVariant(cid, variant.meta.id, "Avant adoption"))
+        assertEquals(setOf(variant.meta.id), repo.readPinnedSheetIds(cid))
+
+        // Désépingler depuis l'ancien original (devenu variante) désépingle toute la famille.
+        assertEquals(emptySet<String>(), repo.setFeuilletPinned(cid, root.meta.id, false))
+        assertEquals(emptySet<String>(), repo.readPinnedSheetIds(cid))
+
+        // Supprimer un feuillet épinglé nettoie son épingle.
+        assertEquals(setOf(solo.meta.id), repo.setFeuilletPinned(cid, solo.meta.id, true))
+        assertTrue(repo.deleteFeuillet(cid, solo.meta.id))
+        assertEquals(emptySet<String>(), repo.readPinnedSheetIds(cid))
+
+        // Fichier d'épingles corrompu : repli silencieux vers un ensemble vide.
+        pinsFile.writeText("{ json tronqué")
+        assertEquals(emptySet<String>(), repo.readPinnedSheetIds(cid))
+    }
 }

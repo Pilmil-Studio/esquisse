@@ -1,0 +1,86 @@
+<resources>
+    <string name="ux_preflight_title">書き出し前の確認</string>
+    <string name="ux_preflight_action_export">書き出す</string>
+    <string name="ux_preflight_action_cancel">キャンセル</string>
+    <string name="ux_preflight_paper_toggle">用紙の背景</string>
+    <string name="ux_preflight_section_format">形式</string>
+    <string name="ux_preflight_section_output">寸法と背景</string>
+    <string name="ux_preflight_section_structure">レイヤーと制限</string>
+    <string name="ux_preflight_label_dimensions">出力サイズ</string>
+    <string name="ux_preflight_dim_rescaled">%1$d × %2$d px から縮小</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="other">%1$d ページ</item>
+    </plurals>
+    <string name="ux_preflight_label_background">透明度</string>
+    <string name="ux_preflight_paper_opaque_grain">不透明な用紙背景（%1$s、紙目を保持）</string>
+    <string name="ux_preflight_paper_opaque_smooth">不透明な用紙背景（%1$s、紙目なし）</string>
+    <string name="ux_preflight_paper_transparent">透明背景（用紙の色と紙目を省略）</string>
+    <string name="ux_preflight_paper_psd">透明レイヤー（用紙は統合プレビューのみ）</string>
+    <string name="ux_preflight_paper_ora">透明レイヤー（Esquisse 用に用紙 %1$s を保持）</string>
+    <string name="ux_preflight_paper_svg_fill">単色の用紙矩形（%1$s、紙目なし）</string>
+    <string name="ux_preflight_impact_limited">制限あり</string>
+    <string name="ux_preflight_impact_flattened">統合</string>
+    <string name="ux_preflight_impact_preserved">保持</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="other">表示レイヤー %1$d 枚</item>
+    </plurals>
+    <string name="ux_preflight_no_change">単一レイヤーのため構造の変化はありません。</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="other">%1$d 枚の表示レイヤーを 1 枚の画像に統合</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="other">%1$d 枚のベクターレイヤーをピクセルに変換</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="other">%1$d 個のマスクを編集可能なまま保持</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="other">%1$d 個の有効なマスクを画像に統合</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="other">%1$d 個の有効なマスクをレイヤーピクセルに適用</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="other">%1$d 枚のマスク付きレイヤーを埋め込み PNG として変換</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="other">%1$d 個のグループマスクを SVG で除外</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="other">%1$d 個の無効なマスクは保存されません</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="other">%1$d 個のクリッピングマスクをピクセルに適用</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="other">%1$d 個のグループを保持（最大深度 %2$d）</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="other">%1$d 個のグループを統合（最大深度 %2$d）</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="other">不透明度を下げた通過グループ %1$d 個は他アプリで表示が異なる場合があります</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="other">深度 %2$d を超える %1$d 個の要素を SVG で省略</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="other">%1$d 枚の非表示レイヤーをファイルから除外</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="other">%1$d 枚の非表示レイヤーをファイルに保持</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="other">%1$d 個の描画モードを保持</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="other">%1$d 個の描画モードを画像に合成</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="other">%1$d 個の描画モードを用紙背景なしで合成</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="other">%1$d 個の加算モードを SVG で通常に置換</item>
+    </plurals>
+</resources>

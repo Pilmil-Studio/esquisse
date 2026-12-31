@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Modelos</string>
+    <string name="ux_gabarits_name">Nome do modelo</string>
+    <string name="ux_gabarits_save">Salvar</string>
+    <string name="ux_gabarits_empty">Nenhum modelo salvo.</string>
+    <string name="ux_gabarits_apply">Aplicar</string>
+    <string name="ux_gabarits_apply_cd">Aplicar %1$s</string>
+    <string name="ux_gabarits_delete">Excluir</string>
+    <string name="ux_gabarits_delete_cd">Excluir %1$s</string>
+    <string name="ux_gabarits_delete_title">Excluir modelo?</string>
+    <string name="ux_gabarits_cancel">Cancelar</string>
+    <string name="ux_gabarits_limit_canvas">Tela grande demais para este aparelho.</string>
+    <string name="ux_gabarits_limit_layers">Camadas demais para este aparelho.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d camada</item>
+        <item quantity="other">%d camadas</item>
+    </plurals>
+</resources>

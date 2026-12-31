@@ -1,0 +1,11 @@
+<resources>
+    <string name="ux_bd_title">Comic board guides</string>
+    <string name="ux_bd_enable">Show panel guides</string>
+    <string name="ux_bd_cols">Columns: %1$d</string>
+    <string name="ux_bd_rows">Rows: %1$d</string>
+    <string name="ux_bd_bleed">Bleed: %1$d mm</string>
+    <string name="ux_bd_gutter">Gutter: %1$d mm</string>
+    <string name="ux_bd_ltr">Left to right</string>
+    <string name="ux_bd_rtl">Right to left (manga)</string>
+    <string name="ux_bd_pdf_dims">PDF: %1$d × %2$d pt</string>
+</resources>

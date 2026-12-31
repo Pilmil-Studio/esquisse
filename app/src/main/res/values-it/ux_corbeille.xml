@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Cestino</string>
+    <string name="ux_corbeille_kind_carnet">Taccuino</string>
+    <string name="ux_corbeille_carnet_message">Il taccuino «%s» sarà spostato nel cestino.</string>
+    <string name="ux_corbeille_sheet_message">Il foglio «%s» sarà spostato nel cestino.</string>
+    <string name="ux_corbeille_empty_state">Il cestino è vuoto.</string>
+    <string name="ux_corbeille_empty_action">Svuota</string>
+    <string name="ux_corbeille_restore">Ripristina</string>
+    <string name="ux_corbeille_restore_cd">Ripristina %1$s</string>
+    <string name="ux_corbeille_delete_cd">Elimina definitivamente %1$s</string>
+    <string name="ux_corbeille_delete_title">Eliminare definitivamente?</string>
+    <string name="ux_corbeille_delete_message">Non sarà possibile recuperare «%s».</string>
+    <string name="ux_corbeille_empty_title">Svuotare il cestino?</string>
+    <string name="ux_corbeille_empty_message">Non sarà possibile recuperarne il contenuto.</string>
+</resources>

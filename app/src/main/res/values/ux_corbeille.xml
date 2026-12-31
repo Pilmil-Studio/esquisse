@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Trash</string>
+    <string name="ux_corbeille_kind_carnet">Notebook</string>
+    <string name="ux_corbeille_carnet_message">The notebook “%s” will be moved to the trash.</string>
+    <string name="ux_corbeille_sheet_message">The sheet “%s” will be moved to the trash.</string>
+    <string name="ux_corbeille_empty_state">The trash is empty.</string>
+    <string name="ux_corbeille_empty_action">Empty</string>
+    <string name="ux_corbeille_restore">Restore</string>
+    <string name="ux_corbeille_restore_cd">Restore %1$s</string>
+    <string name="ux_corbeille_delete_cd">Permanently delete %1$s</string>
+    <string name="ux_corbeille_delete_title">Delete permanently?</string>
+    <string name="ux_corbeille_delete_message">“%s” cannot be recovered.</string>
+    <string name="ux_corbeille_empty_title">Empty the trash?</string>
+    <string name="ux_corbeille_empty_message">Its contents cannot be recovered.</string>
+</resources>

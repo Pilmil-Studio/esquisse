@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -83,6 +85,7 @@ fun BrushEditorDialog(
 ) {
     val fallbackName = stringResource(R.string.brush_default_name)
     var name by remember { mutableStateOf(initialName) }
+    var useEditedAdjustment by remember { mutableStateOf(true) }
     var grain by remember { mutableFloatStateOf(initialAdjustment.grain ?: base.defaultGrain) }
     var hardness by remember { mutableFloatStateOf(initialAdjustment.hardness ?: base.defaultHardness) }
     var speedSensitivity by remember {
@@ -179,6 +182,23 @@ fun BrushEditorDialog(
                     )
                 }
 
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                ) {
+                    BrushComparisonOption(
+                        label = stringResource(R.string.brush_comparison_initial),
+                        selected = !useEditedAdjustment,
+                        modifier = Modifier.weight(1f),
+                        onSelect = { useEditedAdjustment = false },
+                    ) { drawEffectiveBrushPreview(base, initialAdjustment, strokeColor) }
+                    BrushComparisonOption(
+                        label = stringResource(R.string.brush_comparison_edited),
+                        selected = useEditedAdjustment,
+                        modifier = Modifier.weight(1f),
+                        onSelect = { useEditedAdjustment = true },
+                    ) { drawEffectiveBrushPreview(base, currentAdjustment, strokeColor) }
+                }
                 // Aperçu de trait en direct (rendu moteur C++ suréchantillonné avec debounce)
                 Surface(
                     color = Color(0xFF1E1E22),
@@ -392,7 +412,7 @@ fun BrushEditorDialog(
                         Button(
                             onClick = {
                                 val finalName = name.trim().ifEmpty { fallbackName }
-                                onConfirm(finalName, currentAdjustment)
+                                onConfirm(finalName, if (useEditedAdjustment) currentAdjustment else initialAdjustment)
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = EsquisseColors.StudioAccent,
@@ -405,6 +425,27 @@ fun BrushEditorDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BrushComparisonOption(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onSelect: () -> Unit,
+    preview: DrawScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .border(1.dp, if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioBorder, shape)
+            .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(8.dp),
+    ) {
+        Text(label, color = EsquisseColors.StudioPaperDefault)
+        Canvas(Modifier.fillMaxWidth().height(36.dp), onDraw = preview)
     }
 }
 

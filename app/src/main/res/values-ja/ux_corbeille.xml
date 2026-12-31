@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">ゴミ箱</string>
+    <string name="ux_corbeille_kind_carnet">ノート</string>
+    <string name="ux_corbeille_carnet_message">ノート「%s」をゴミ箱に移動します。</string>
+    <string name="ux_corbeille_sheet_message">シート「%s」をゴミ箱に移動します。</string>
+    <string name="ux_corbeille_empty_state">ゴミ箱は空です。</string>
+    <string name="ux_corbeille_empty_action">空にする</string>
+    <string name="ux_corbeille_restore">復元</string>
+    <string name="ux_corbeille_restore_cd">%1$sを復元</string>
+    <string name="ux_corbeille_delete_cd">%1$sを完全に削除</string>
+    <string name="ux_corbeille_delete_title">完全に削除しますか？</string>
+    <string name="ux_corbeille_delete_message">「%s」は元に戻せません。</string>
+    <string name="ux_corbeille_empty_title">ゴミ箱を空にしますか？</string>
+    <string name="ux_corbeille_empty_message">中身は元に戻せません。</string>
+</resources>

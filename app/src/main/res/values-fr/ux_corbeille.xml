@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Corbeille</string>
+    <string name="ux_corbeille_kind_carnet">Carnet</string>
+    <string name="ux_corbeille_carnet_message">Le carnet « %s » sera placé dans la corbeille.</string>
+    <string name="ux_corbeille_sheet_message">Le feuillet « %s » sera placé dans la corbeille.</string>
+    <string name="ux_corbeille_empty_state">La corbeille est vide.</string>
+    <string name="ux_corbeille_empty_action">Vider</string>
+    <string name="ux_corbeille_restore">Restaurer</string>
+    <string name="ux_corbeille_restore_cd">Restaurer %1$s</string>
+    <string name="ux_corbeille_delete_cd">Supprimer définitivement %1$s</string>
+    <string name="ux_corbeille_delete_title">Supprimer définitivement ?</string>
+    <string name="ux_corbeille_delete_message">« %s » ne pourra pas être récupéré.</string>
+    <string name="ux_corbeille_empty_title">Vider la corbeille ?</string>
+    <string name="ux_corbeille_empty_message">Son contenu ne pourra pas être récupéré.</string>
+</resources>

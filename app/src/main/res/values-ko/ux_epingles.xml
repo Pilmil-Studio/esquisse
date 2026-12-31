@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">고정</string>
+    <string name="ux_epingles_unpin">고정 해제</string>
+    <string name="ux_epingles_badge">고정됨</string>
+    <string name="ux_epingles_pin_cd">%1$s 고정</string>
+    <string name="ux_epingles_unpin_cd">%1$s 고정 해제</string>
+</resources>

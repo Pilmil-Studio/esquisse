@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">휴지통</string>
+    <string name="ux_corbeille_kind_carnet">노트</string>
+    <string name="ux_corbeille_carnet_message">노트 «%s»를 휴지통으로 옮깁니다.</string>
+    <string name="ux_corbeille_sheet_message">시트 «%s»를 휴지통으로 옮깁니다.</string>
+    <string name="ux_corbeille_empty_state">휴지통이 비어 있습니다.</string>
+    <string name="ux_corbeille_empty_action">비우기</string>
+    <string name="ux_corbeille_restore">복원</string>
+    <string name="ux_corbeille_restore_cd">%1$s 복원</string>
+    <string name="ux_corbeille_delete_cd">%1$s 영구 삭제</string>
+    <string name="ux_corbeille_delete_title">영구적으로 삭제할까요?</string>
+    <string name="ux_corbeille_delete_message">«%s»는 복구할 수 없습니다.</string>
+    <string name="ux_corbeille_empty_title">휴지통을 비울까요?</string>
+    <string name="ux_corbeille_empty_message">내용을 복구할 수 없습니다.</string>
+</resources>

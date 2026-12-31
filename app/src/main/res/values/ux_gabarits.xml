@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Templates</string>
+    <string name="ux_gabarits_name">Template name</string>
+    <string name="ux_gabarits_save">Save</string>
+    <string name="ux_gabarits_empty">No saved templates.</string>
+    <string name="ux_gabarits_apply">Apply</string>
+    <string name="ux_gabarits_apply_cd">Apply %1$s</string>
+    <string name="ux_gabarits_delete">Delete</string>
+    <string name="ux_gabarits_delete_cd">Delete %1$s</string>
+    <string name="ux_gabarits_delete_title">Delete template?</string>
+    <string name="ux_gabarits_cancel">Cancel</string>
+    <string name="ux_gabarits_limit_canvas">Canvas too large for this device.</string>
+    <string name="ux_gabarits_limit_layers">Too many layers for this device.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d layer</item>
+        <item quantity="other">%d layers</item>
+    </plurals>
+</resources>

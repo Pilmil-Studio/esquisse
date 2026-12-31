@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">ピン留め</string>
+    <string name="ux_epingles_unpin">ピン留め解除</string>
+    <string name="ux_epingles_badge">ピン留め中</string>
+    <string name="ux_epingles_pin_cd">%1$sをピン留め</string>
+    <string name="ux_epingles_unpin_cd">%1$sのピン留めを解除</string>
+</resources>

@@ -1,0 +1,107 @@
+<resources>
+    <string name="ux_preflight_title">Exportprüfung</string>
+    <string name="ux_preflight_action_export">Exportieren</string>
+    <string name="ux_preflight_action_cancel">Abbrechen</string>
+    <string name="ux_preflight_paper_toggle">Papierhintergrund</string>
+    <string name="ux_preflight_section_format">Format</string>
+    <string name="ux_preflight_section_output">Maße und Hintergrund</string>
+    <string name="ux_preflight_section_structure">Ebenen und Grenzen</string>
+    <string name="ux_preflight_label_dimensions">Endgröße</string>
+    <string name="ux_preflight_dim_rescaled">Skaliert von %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d Seite</item>
+        <item quantity="other">%1$d Seiten</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparenz</string>
+    <string name="ux_preflight_paper_opaque_grain">Deckender Papierhintergrund (%1$s, Körnung erhalten)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Deckender Papierhintergrund (%1$s, glatt)</string>
+    <string name="ux_preflight_paper_transparent">Transparenter Hintergrund, ohne Papierfarbe und Körnung</string>
+    <string name="ux_preflight_paper_psd">Transparente Ebenen; Papier nur in der Gesamtvorschau</string>
+    <string name="ux_preflight_paper_ora">Transparente Ebenen; Papier für Esquisse gespeichert (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Einfarbige Papierfläche (%1$s), ohne Papierkörnung</string>
+    <string name="ux_preflight_impact_limited">Begrenzt</string>
+    <string name="ux_preflight_impact_flattened">Reduziert</string>
+    <string name="ux_preflight_impact_preserved">Erhalten</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d sichtbare Ebene</item>
+        <item quantity="other">%1$d sichtbare Ebenen</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Einzelne Ebene ohne Strukturverlust.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d sichtbare Ebene zu einem Bild reduziert</item>
+        <item quantity="other">%1$d sichtbare Ebenen zu einem Bild reduziert</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d Vektorebene in Pixel umgewandelt</item>
+        <item quantity="other">%1$d Vektorebenen in Pixel umgewandelt</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d Maske bearbeitbar erhalten</item>
+        <item quantity="other">%1$d Masken bearbeitbar erhalten</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d aktive Maske in das Bild eingerechnet</item>
+        <item quantity="other">%1$d aktive Masken in das Bild eingerechnet</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d aktive Maske auf Ebenenpixel angewendet</item>
+        <item quantity="other">%1$d aktive Masken auf Ebenenpixel angewendet</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d maskierte Ebene als eingebettetes PNG gerastert</item>
+        <item quantity="other">%1$d maskierte Ebenen als eingebettetes PNG gerastert</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d Gruppenmaske in SVG ignoriert</item>
+        <item quantity="other">%1$d Gruppenmasken in SVG ignoriert</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d deaktivierte Maske nicht gespeichert</item>
+        <item quantity="other">%1$d deaktivierte Masken nicht gespeichert</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d Schnittmaske in Pixel eingerechnet</item>
+        <item quantity="other">%1$d Schnittmasken in Pixel eingerechnet</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d Gruppe erhalten (max. Tiefe %2$d)</item>
+        <item quantity="other">%1$d Gruppen erhalten (max. Tiefe %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d Gruppe reduziert (max. Tiefe %2$d)</item>
+        <item quantity="other">%1$d Gruppen reduziert (max. Tiefe %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d Hindurchwirken-Gruppe mit verringerter Deckkraft kann in anderen Apps abweichen</item>
+        <item quantity="other">%1$d Hindurchwirken-Gruppen mit verringerter Deckkraft können in anderen Apps abweichen</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d Element jenseits Tiefe %2$d in SVG ausgelassen</item>
+        <item quantity="other">%1$d Elemente jenseits Tiefe %2$d in SVG ausgelassen</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d ausgeblendete Ebene nicht exportiert</item>
+        <item quantity="other">%1$d ausgeblendete Ebenen nicht exportiert</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d ausgeblendete Ebene in Datei enthalten</item>
+        <item quantity="other">%1$d ausgeblendete Ebenen in Datei enthalten</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d Mischmodus erhalten</item>
+        <item quantity="other">%1$d Mischmodi erhalten</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d Mischmodus in das Bild eingerechnet</item>
+        <item quantity="other">%1$d Mischmodi in das Bild eingerechnet</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d Mischmodus ohne Papierhintergrund berechnet</item>
+        <item quantity="other">%1$d Mischmodi ohne Papierhintergrund berechnet</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d Mischmodus Addieren in SVG durch Normal ersetzt</item>
+        <item quantity="other">%1$d Mischmodi Addieren in SVG durch Normal ersetzt</item>
+    </plurals>
+</resources>

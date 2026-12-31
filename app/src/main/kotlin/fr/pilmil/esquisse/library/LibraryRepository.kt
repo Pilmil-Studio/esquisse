@@ -7,6 +7,18 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
+enum class TrashKind { CARNET, FEUILLET }
+
+/** Élément de la corbeille locale ; [id] désigne l'entrée, [itemId] le carnet ou le feuillet supprimé. */
+data class TrashEntry(
+    val id: String,
+    val kind: TrashKind,
+    val itemId: String,
+    val title: String,
+    val carnetTitle: String,
+    val deletedAtMs: Long,
+)
+
 /**
  * Gestionnaire local des carnets et feuillets dans `<root>/carnets/<carnet>/<feuillet>/`.
  * Chaque carnet et chaque feuillet dispose d'un `meta.json` écrit atomiquement et tolérant
@@ -25,6 +37,7 @@ class LibraryRepository(
 
     fun listCarnets(): List<CarnetEntry> {
         if (!carnetsRoot.isDirectory) return emptyList()
+        recoverTrash()
         val dirs = carnetsRoot.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
             ?: return emptyList()
         return dirs.map { carnetDir ->
@@ -42,6 +55,10 @@ class LibraryRepository(
 
     private fun listFeuillets(carnetDir: File): List<FeuilletEntry> {
         recoverPendingAdoption(carnetDir)
+        return listFeuilletsRaw(carnetDir)
+    }
+
+    private fun listFeuilletsRaw(carnetDir: File): List<FeuilletEntry> {
         val dirs = carnetDir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }
             ?: return emptyList()
         return dirs.map { feuilletDir ->
@@ -167,6 +184,30 @@ class LibraryRepository(
             dir = dir,
             thumbFile = File(dir, THUMB_FILE),
         )
+    }
+
+    /** Crée un feuillet en reprenant le format, le papier et les calques d'un [SheetTemplate]. */
+    fun createFeuilletFromTemplate(
+        carnetId: String,
+        template: SheetTemplate,
+        title: String,
+    ): FeuilletEntry? {
+        val entry = createFeuillet(
+            carnetId = carnetId,
+            title = title,
+            paperColorArgb = template.paperColorArgb,
+            gridType = GridType.NONE,
+            widthPx = template.widthPx,
+            heightPx = template.heightPx,
+            physicalPaper = template.physicalPaper,
+        ) ?: return null
+        val updated = entry.meta.copy(
+            paperTexture = template.paperTexture,
+            paperGrain = template.paperGrain,
+        )
+        editFeuilletDir(entry.dir) { updated }
+        SheetTemplateStore.writePendingLayers(entry.dir, template.layers)
+        return entry.copy(meta = updated)
     }
 
     fun renameFeuillet(carnetId: String, feuilletId: String, newTitle: String): FeuilletMeta? {
@@ -321,30 +362,256 @@ class LibraryRepository(
         val dir = File(carnetDir, feuilletId)
         if (!dir.isDirectory) return false
         if (feuilletDependents(carnetId, feuilletId).isNotEmpty()) return false
-        // Les variantes d'un feuillet supprimé se rattachent à son propre parent (comme une branche Git dont on
-        // supprime l'intermédiaire) ; un décalque qui le visait est retiré.
         val removed = readFeuilletMeta(dir)
-        val wasActive = readActiveSheetId(carnetDir) == feuilletId
-        for (other in listFeuillets(carnetDir)) {
-            if (other.meta.id == feuilletId) continue
-            var m = other.meta
-            if (m.parentId == feuilletId) {
-                m = m.copy(parentId = removed.parentId, forkStep = if (removed.parentId != null) removed.forkStep else 0)
-            }
-            if (m.traceSheetId == feuilletId) m = m.copy(traceSheetId = null)
-            if (m != other.meta) writeFeuilletMeta(other.dir, m)
-        }
         val ok = dir.deleteRecursively()
-        if (ok) {
-            touchCarnet(carnetDir, clockMs())
-            if (wasActive) {
-                // Repli vers l'original : le parent de la variante supprimée, sinon on laisse `resolveActiveSheet` choisir.
-                val fallback = removed.parentId
-                if (fallback == null || !setActiveFeuillet(carnetId, fallback)) File(carnetDir, ACTIVE_SHEET_FILE).delete()
-            }
-        }
+        if (ok) detachSheet(carnetDir, feuilletId, removed.parentId, removed.forkStep)
         return ok
     }
+
+    // ---- Corbeille ----
+    //
+    // `carnets/.corbeille/<entrée>/` : `entry.json` puis `contenu/`, le dossier déplacé tel quel. La fiche est
+    // écrite avec `pending` avant le déplacement, ce qui permet de terminer l'opération après un arrêt brutal.
+
+    private val trashRoot: File get() = File(carnetsRoot, TRASH_DIR)
+
+    fun listTrash(): List<TrashEntry> {
+        recoverTrash()
+        return trashEntries().mapNotNull { dir ->
+            val record = readTrashRecord(dir) ?: return@mapNotNull null
+            TrashEntry(
+                id = dir.name,
+                kind = record.kind,
+                itemId = record.itemId,
+                title = record.title,
+                carnetTitle = record.carnetTitle,
+                deletedAtMs = record.deletedAtMs,
+            )
+        }.sortedByDescending { it.deletedAtMs }
+    }
+
+    fun trashCarnet(carnetId: String): Boolean = synchronized(VIEW_LOCK) {
+        val dir = File(carnetsRoot, carnetId)
+        if (!isPlainName(carnetId) || !dir.isDirectory) return@synchronized false
+        recoverPendingAdoption(dir)
+        val meta = readCarnetMeta(dir)
+        moveToTrash(dir, TrashRecord(TrashKind.CARNET, carnetId, carnetId, meta.title, meta.title, meta, clockMs()))
+    }
+
+    /** Comme [deleteFeuillet], refusé tant qu'un autre feuillet du carnet dépend de celui-ci. */
+    fun trashFeuillet(carnetId: String, feuilletId: String): Boolean = synchronized(VIEW_LOCK) {
+        val carnetDir = File(carnetsRoot, carnetId)
+        val dir = File(carnetDir, feuilletId)
+        if (!isPlainName(carnetId) || !isPlainName(feuilletId) || !dir.isDirectory) return@synchronized false
+        if (feuilletDependents(carnetId, feuilletId).isNotEmpty()) return@synchronized false
+        val meta = readFeuilletMeta(dir)
+        val carnet = readCarnetMeta(carnetDir)
+        val others = listFeuillets(carnetDir).filter { it.meta.id != feuilletId }
+        val record = TrashRecord(
+            kind = TrashKind.FEUILLET,
+            carnetId = carnetId,
+            itemId = feuilletId,
+            title = meta.title,
+            carnetTitle = carnet.title,
+            carnet = carnet,
+            deletedAtMs = clockMs(),
+            parentId = meta.parentId,
+            forkStep = meta.forkStep,
+            children = others.filter { it.meta.parentId == feuilletId }.associate { it.meta.id to it.meta.forkStep },
+            tracers = others.filter { it.meta.traceSheetId == feuilletId }.map { it.meta.id },
+            pinned = familyRootId(carnetDir, feuilletId) in readPinnedSheetIds(carnetId),
+        )
+        moveToTrash(dir, record)
+    }
+
+    /**
+     * Remet l'élément en place sans rien écraser. Un feuillet recrée son carnet disparu et ramène avec lui les
+     * feuillets de la corbeille que ses calques liés lisent. Un nom déjà pris reçoit [restoredSuffix].
+     */
+    fun restoreTrash(entryId: String, restoredSuffix: String): Boolean = synchronized(VIEW_LOCK) {
+        recoverTrash()
+        val entry = trashEntry(entryId) ?: return@synchronized false
+        val record = readTrashRecord(entry) ?: return@synchronized false
+        val content = File(entry, TRASH_CONTENT)
+        if (!content.isDirectory) return@synchronized false
+        val carnetDir = File(carnetsRoot, record.carnetId)
+        val otherCarnetTitles = carnetsRoot.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty()
+            .filter { it.name != record.carnetId }
+            .map { readCarnetMeta(it).title }
+        val carnetTitle = record.carnet.title.let { if (it in otherCarnetTitles) "$it ($restoredSuffix)" else it }
+        var targetId = record.itemId
+        var title = record.title
+        if (record.kind == TrashKind.FEUILLET) {
+            if (File(carnetDir, targetId).exists()) targetId = uniqueId("feuillet", carnetDir)
+            val taken = listFeuillets(record.carnetId).any { it.meta.parentId == null && it.meta.title == title }
+            if (record.parentId == null && taken) title = "$title ($restoredSuffix)"
+        }
+        val plan = record.copy(
+            pending = PENDING_RESTORE,
+            targetId = targetId,
+            title = title,
+            carnet = record.carnet.copy(title = carnetTitle),
+        )
+        writeTrashRecord(entry, plan)
+        finishRestore(entry, plan)
+    }
+
+    fun deleteTrash(entryId: String): Boolean = synchronized(VIEW_LOCK) {
+        trashEntry(entryId)?.deleteRecursively() == true
+    }
+
+    fun emptyTrash(): Boolean = synchronized(VIEW_LOCK) {
+        trashEntries().fold(true) { ok, dir -> dir.deleteRecursively() && ok }
+    }
+
+    private fun trashEntries(): List<File> = trashRoot.listFiles { f -> f.isDirectory }?.toList().orEmpty()
+
+    private fun trashEntry(entryId: String): File? =
+        File(trashRoot, entryId).takeIf { isPlainName(entryId) && it.isDirectory }
+
+    private fun isPlainName(name: String): Boolean =
+        name.isNotEmpty() && !name.startsWith(".") && File(name).name == name
+
+    private fun familyRootId(carnetDir: File, feuilletId: String): String =
+        SheetOrganizer.rootIdOf(feuilletId, listFeuillets(carnetDir).associateBy { it.meta.id })
+
+    private fun moveDirectory(src: File, dst: File): Boolean =
+        runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.isSuccess
+
+    private fun moveToTrash(source: File, record: TrashRecord): Boolean {
+        trashRoot.mkdirs()
+        val entry = File(trashRoot, uniqueId("element", trashRoot))
+        if (!entry.mkdir()) return false
+        val plan = record.copy(pending = PENDING_DELETE)
+        writeTrashRecord(entry, plan)
+        if (!moveDirectory(source, File(entry, TRASH_CONTENT))) {
+            entry.deleteRecursively()
+            return false
+        }
+        finishTrash(entry, plan)
+        return true
+    }
+
+    /** Détache les liens vers le feuillet déplacé ; rejouable. */
+    private fun finishTrash(entry: File, record: TrashRecord) {
+        val carnetDir = File(carnetsRoot, record.carnetId)
+        if (record.kind == TrashKind.FEUILLET && carnetDir.isDirectory) {
+            detachSheet(carnetDir, record.itemId, record.parentId, record.forkStep)
+        }
+        writeTrashRecord(entry, record.copy(pending = null))
+    }
+
+    private fun finishRestore(entry: File, record: TrashRecord): Boolean {
+        val content = File(entry, TRASH_CONTENT)
+        val carnetDir = File(carnetsRoot, record.carnetId)
+        val done = if (record.kind == TrashKind.CARNET) {
+            restoreCarnetContent(content, carnetDir, record)
+        } else {
+            restoreSheetContent(content, carnetDir, record)
+        }
+        if (done) entry.deleteRecursively()
+        return done
+    }
+
+    private fun restoreCarnetContent(content: File, carnetDir: File, record: TrashRecord): Boolean {
+        if (content.isDirectory && !carnetDir.exists()) {
+            writeCarnetMeta(content, record.carnet)
+            return moveDirectory(content, carnetDir)
+        }
+        if (!carnetDir.isDirectory) return false
+        if (!content.isDirectory) return true
+        // Le carnet a déjà été recréé par la restauration d'un de ses feuillets : on réunit les deux.
+        val pins = readRawPinnedIds(carnetDir) + readRawPinnedIds(content)
+        for (sheet in content.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty()) {
+            val target = File(carnetDir, sheet.name).takeUnless { it.exists() }
+                ?: File(carnetDir, uniqueId("feuillet", carnetDir))
+            if (!moveDirectory(sheet, target)) return false
+        }
+        writeCarnetMeta(carnetDir, record.carnet.copy(updatedAtMs = clockMs()))
+        writePinnedSheetIds(carnetDir, resolvePinnedRoots(pins, listFeuillets(carnetDir)))
+        return true
+    }
+
+    private fun restoreSheetContent(content: File, carnetDir: File, record: TrashRecord): Boolean {
+        val targetId = record.targetId ?: record.itemId
+        val target = File(carnetDir, targetId)
+        ensureCarnet(carnetDir, record.carnet)
+        if (content.isDirectory && !moveDirectory(content, target)) return false
+        if (!target.isDirectory) return false
+        writeFeuilletMeta(target, readFeuilletMeta(target).copy(title = record.title))
+
+        // Les variantes et décalques restés tels que la suppression les a laissés reviennent à ce feuillet.
+        val trashed = trashEntries().mapNotNull { dir ->
+            readTrashRecord(dir)?.takeIf { it.kind == TrashKind.FEUILLET && it.carnetId == record.carnetId }
+                ?.let { it.itemId to File(dir, TRASH_CONTENT) }
+        }.toMap()
+        fun dirOf(id: String): File? = File(carnetDir, id).takeIf { it.isDirectory } ?: trashed[id]?.takeIf { it.isDirectory }
+        for ((id, forkStep) in record.children) {
+            val dir = dirOf(id) ?: continue
+            val meta = readFeuilletMeta(dir)
+            if (meta.parentId == record.parentId) {
+                writeFeuilletMeta(dir, meta.copy(id = id, parentId = targetId, forkStep = forkStep))
+            }
+        }
+        for (id in record.tracers) {
+            val dir = dirOf(id) ?: continue
+            val meta = readFeuilletMeta(dir)
+            if (meta.traceSheetId == null) writeFeuilletMeta(dir, meta.copy(id = id, traceSheetId = targetId))
+        }
+        restoreDependencies(carnetDir, target)
+        if (record.pinned) setFeuilletPinned(record.carnetId, targetId, true)
+        touchCarnet(carnetDir, clockMs())
+        return true
+    }
+
+    private fun ensureCarnet(carnetDir: File, meta: CarnetMeta) {
+        carnetDir.mkdirs()
+        if (!File(carnetDir, META_FILE).isFile) writeCarnetMeta(carnetDir, meta)
+    }
+
+    private fun restoreDependencies(carnetDir: File, sheetDir: File) {
+        for (id in sheetDependencies(sheetDir)) {
+            val target = File(carnetDir, id)
+            if (!isPlainName(id) || target.exists()) continue
+            val records = trashEntries().mapNotNull { dir -> readTrashRecord(dir)?.let { dir to it } }
+                .filter { it.second.carnetId == carnetDir.name }
+            val own = records.firstOrNull { it.second.kind == TrashKind.FEUILLET && it.second.itemId == id }
+            if (own != null) {
+                val plan = own.second.copy(pending = PENDING_RESTORE, targetId = id)
+                writeTrashRecord(own.first, plan)
+                finishRestore(own.first, plan)
+                continue
+            }
+            // Le feuillet lu est parti avec son carnet : il en ressort seul.
+            val inCarnet = records.filter { it.second.kind == TrashKind.CARNET }
+                .map { File(it.first, "$TRASH_CONTENT/$id") }
+                .firstOrNull { it.isDirectory } ?: continue
+            if (moveDirectory(inCarnet, target)) restoreDependencies(carnetDir, target)
+        }
+    }
+
+    private fun recoverTrash() {
+        if (!trashRoot.isDirectory) return
+        synchronized(VIEW_LOCK) {
+            for (entry in trashEntries()) {
+                // Une restauration précédente du même passage a pu retirer l'entrée.
+                val record = readTrashRecord(entry) ?: continue
+                when (record.pending) {
+                    PENDING_DELETE ->
+                        if (File(entry, TRASH_CONTENT).isDirectory) finishTrash(entry, record) else entry.deleteRecursively()
+                    PENDING_RESTORE -> finishRestore(entry, record)
+                }
+            }
+        }
+    }
+
+    private fun writeTrashRecord(entry: File, record: TrashRecord) {
+        atomicWriteText(File(entry, TRASH_RECORD), SimpleJson.formatObject(record.toMap()))
+    }
+
+    private fun readTrashRecord(entry: File): TrashRecord? = runCatching {
+        TrashRecord.fromMap(SimpleJson.parseObjectOrNull(File(entry, TRASH_RECORD).readText(Charsets.UTF_8)))
+    }.getOrNull()
 
     /**
      * Garantit l'existence d'au moins un carnet et d'un feuillet pour le premier démarrage.
@@ -367,6 +634,32 @@ class LibraryRepository(
             widthPx = widthPx,
             heightPx = heightPx,
         )!!
+    }
+
+    /**
+     * Les variantes d'un feuillet retiré se rattachent à son propre parent (comme une branche Git dont on supprime
+     * l'intermédiaire) ; un décalque qui le visait est retiré.
+     */
+    private fun detachSheet(carnetDir: File, feuilletId: String, parentId: String?, forkStep: Int) {
+        for (other in listFeuillets(carnetDir)) {
+            var m = other.meta
+            if (m.parentId == feuilletId) {
+                m = m.copy(parentId = parentId, forkStep = if (parentId != null) forkStep else 0)
+            }
+            if (m.traceSheetId == feuilletId) m = m.copy(traceSheetId = null)
+            if (m != other.meta) writeFeuilletMeta(other.dir, m)
+        }
+        synchronized(VIEW_LOCK) {
+            if (File(carnetDir, PINNED_SHEETS_FILE).isFile) {
+                val cleaned = readRawPinnedIds(carnetDir).filterNot { it == feuilletId }
+                writePinnedSheetIds(carnetDir, resolvePinnedRoots(cleaned, listFeuillets(carnetDir)))
+            }
+        }
+        touchCarnet(carnetDir, clockMs())
+        if (readActiveSheetId(carnetDir) == feuilletId) {
+            // Repli vers l'original : le parent de la variante supprimée, sinon on laisse `resolveActiveSheet` choisir.
+            if (parentId == null || !setActiveFeuillet(carnetDir.name, parentId)) File(carnetDir, ACTIVE_SHEET_FILE).delete()
+        }
     }
 
     // ---- Variantes (branches) ----
@@ -556,6 +849,9 @@ class LibraryRepository(
         if (!vDir.isDirectory || !pDir.isDirectory) return
         writeFeuilletMeta(vDir, plan.variant.applyTo(readFeuilletMeta(vDir)).copy(updatedAtMs = plan.nowMs))
         writeFeuilletMeta(pDir, plan.parent.applyTo(readFeuilletMeta(pDir)))
+        if (File(carnetDir, PINNED_SHEETS_FILE).isFile) {
+            writePinnedSheetIds(carnetDir, resolvePinnedRoots(readRawPinnedIds(carnetDir), listFeuilletsRaw(carnetDir)))
+        }
         touchCarnet(carnetDir, plan.nowMs)
         setActiveFeuillet(carnetDir.name, plan.variantId)
     }
@@ -580,7 +876,84 @@ class LibraryRepository(
     fun saveFeuilletTrace(feuilletDir: File, traceSheetId: String?, opacity: Float) =
         editFeuilletDir(feuilletDir) { it.copy(traceSheetId = traceSheetId, traceOpacity = opacity.coerceIn(0.05f, 1f)) }
 
-    // ---- Ordre des feuillets ----
+    // ---- Ordre et épingles des feuillets ----
+
+    /**
+     * Identifiants des feuillets racines épinglés dans [carnetId].
+     * Un carnet existant sans fichier d'épingles (ou fichier illisible) démarre sans épingle ;
+     * les identifiants absents sont ignorés et une variante remonte à la racine de sa famille.
+     */
+    fun readPinnedSheetIds(carnetId: String): Set<String> {
+        if (carnetId.isBlank()) return emptySet()
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (!carnetDir.isDirectory) return emptySet()
+        return resolvePinnedRoots(readRawPinnedIds(carnetDir), listFeuillets(carnetDir))
+    }
+
+    /** Lit les racines épinglées d'un [carnet] déjà chargé sans relister ses feuillets sur disque. */
+    fun readPinnedSheetIds(carnet: CarnetEntry): Set<String> =
+        if (carnet.dir.isDirectory) resolvePinnedRoots(readRawPinnedIds(carnet.dir), carnet.feuillets) else emptySet()
+
+    /** Table des racines épinglées par identifiant de carnet pour une liste de [carnets]. */
+    fun readPinnedByCarnet(carnets: List<CarnetEntry>): Map<String, Set<String>> =
+        carnets.associate { it.meta.id to readPinnedSheetIds(it) }
+
+    /**
+     * Épingle ou désépingle la famille de [feuilletId] dans [carnetId] par écriture atomique dans un fichier
+     * compagnon du carnet, sans modifier `updatedAtMs` afin que le désépinglage rende sa place initiale au feuillet.
+     * Renvoie l'ensemble mis à jour des racines épinglées, ou `null` si le carnet ou le feuillet est introuvable.
+     */
+    fun setFeuilletPinned(carnetId: String, feuilletId: String, pinned: Boolean): Set<String>? = synchronized(VIEW_LOCK) {
+        if (carnetId.isBlank() || feuilletId.isBlank()) return@synchronized null
+        val carnetDir = File(carnetsRoot, carnetId)
+        if (!carnetDir.isDirectory) return@synchronized null
+        val sheets = listFeuillets(carnetDir)
+        val byId = sheets.associateBy { it.meta.id }
+        if (feuilletId !in byId) return@synchronized null
+        val rootId = SheetOrganizer.rootIdOf(feuilletId, byId)
+        val updated = LinkedHashSet(resolvePinnedRoots(readRawPinnedIds(carnetDir), sheets))
+        if (pinned) {
+            updated += rootId
+        } else {
+            updated -= rootId
+        }
+        writePinnedSheetIds(carnetDir, updated)
+        updated
+    }
+
+    private fun readRawPinnedIds(carnetDir: File): List<String> {
+        val file = File(carnetDir, PINNED_SHEETS_FILE)
+        if (!file.isFile) return emptyList()
+        val map = runCatching { SimpleJson.parseObjectOrNull(file.readText(Charsets.UTF_8)) }.getOrNull()
+        return (map?.get("pinnedSheetIds") as? List<*>)
+            ?.mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }
+            ?.distinct()
+            .orEmpty()
+    }
+
+    private fun resolvePinnedRoots(rawIds: List<String>, sheets: List<FeuilletEntry>): Set<String> {
+        if (rawIds.isEmpty() || sheets.isEmpty()) return emptySet()
+        val byId = sheets.associateBy { it.meta.id }
+        val resolved = LinkedHashSet<String>()
+        for (id in rawIds) {
+            if (id in byId) {
+                resolved += SheetOrganizer.rootIdOf(id, byId)
+            }
+        }
+        return resolved
+    }
+
+    private fun writePinnedSheetIds(carnetDir: File, rootIds: Set<String>) {
+        val file = File(carnetDir, PINNED_SHEETS_FILE)
+        if (rootIds.isEmpty()) {
+            file.delete()
+        } else {
+            val content = SimpleJson.formatObject(
+                linkedMapOf<String, Any?>("pinnedSheetIds" to rootIds.toList()),
+            )
+            atomicWriteText(file, content)
+        }
+    }
 
     fun setSheetSort(carnetId: String, sort: SheetSort): CarnetMeta? = editCarnet(carnetId) { it.copy(sheetSort = sort) }
 
@@ -872,7 +1245,13 @@ class LibraryRepository(
         private const val IMPORT_DRAFT_PREFIX = ".import-"
         private const val ADOPTION_JOURNAL = ".adoption.json"
         private const val ACTIVE_SHEET_FILE = ".active-sheet"
+        const val PINNED_SHEETS_FILE = "pinned-sheets.json"
         private const val MAX_BRANCH_NAME = 60
+        private const val TRASH_DIR = ".corbeille"
+        private const val TRASH_CONTENT = "contenu"
+        private const val TRASH_RECORD = "entry.json"
+        private const val PENDING_DELETE = "delete"
+        private const val PENDING_RESTORE = "restore"
         const val META_FILE = "meta.json"
         const val THUMB_FILE = "thumb.png"
         const val DEFAULT_CARNET_TITLE = "My notebook"
@@ -991,6 +1370,87 @@ private data class AdoptionPlan(
                 nowMs = (map["nowMs"] as? Number)?.toLong() ?: return null,
                 variant = SheetPatch.fromMap(map["variant"]) ?: return null,
                 parent = SheetPatch.fromMap(map["parent"]) ?: return null,
+            )
+        }
+    }
+}
+
+/** Fiche d'une entrée de corbeille : de quoi remettre l'élément à sa place et finir une opération interrompue. */
+private data class TrashRecord(
+    val kind: TrashKind,
+    val carnetId: String,
+    val itemId: String,
+    val title: String,
+    val carnetTitle: String,
+    val carnet: CarnetMeta,
+    val deletedAtMs: Long,
+    val parentId: String? = null,
+    val forkStep: Int = 0,
+    /** Variantes directes au moment de la suppression, avec leur étape de départ. */
+    val children: Map<String, Int> = emptyMap(),
+    val tracers: List<String> = emptyList(),
+    val pinned: Boolean = false,
+    val pending: String? = null,
+    val targetId: String? = null,
+) {
+    fun toMap(): Map<String, Any?> = linkedMapOf<String, Any?>(
+        "kind" to kind.name.lowercase(),
+        "carnetId" to carnetId,
+        "itemId" to itemId,
+        "title" to title,
+        "carnetTitle" to carnetTitle,
+        "newCarnetTitle" to carnet.title,
+        "cover" to carnet.coverColorArgb,
+        "createdAtMs" to carnet.createdAtMs,
+        "updatedAtMs" to carnet.updatedAtMs,
+        "sheetSort" to carnet.sheetSort.code,
+        "sheetOrder" to carnet.sheetOrder,
+        "deletedAtMs" to deletedAtMs,
+        "forkStep" to forkStep,
+        "children" to children,
+        "tracers" to tracers,
+        "pinned" to pinned,
+    ).apply {
+        parentId?.let { put("parentId", it) }
+        pending?.let { put("pending", it) }
+        targetId?.let { put("targetId", it) }
+    }
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>?): TrashRecord? {
+            map ?: return null
+            fun text(key: String) = (map[key] as? String)?.takeIf { it.isNotBlank() }
+            fun number(key: String) = (map[key] as? Number)?.toLong() ?: 0L
+            val kind = TrashKind.entries.firstOrNull { it.name.lowercase() == map["kind"] } ?: return null
+            val carnetId = text("carnetId") ?: return null
+            val itemId = text("itemId") ?: return null
+            val title = text("title") ?: itemId
+            val carnetTitle = text("carnetTitle") ?: carnetId
+            return TrashRecord(
+                kind = kind,
+                carnetId = carnetId,
+                itemId = itemId,
+                title = title,
+                carnetTitle = carnetTitle,
+                carnet = CarnetMeta(
+                    id = carnetId,
+                    title = text("newCarnetTitle") ?: carnetTitle,
+                    coverColorArgb = (map["cover"] as? Number)?.toLong()?.toInt() ?: CarnetMeta.DEFAULT_COVER_COLOR,
+                    createdAtMs = number("createdAtMs"),
+                    updatedAtMs = number("updatedAtMs"),
+                    sheetSort = SheetSort.fromCode(text("sheetSort")),
+                    sheetOrder = (map["sheetOrder"] as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                ),
+                deletedAtMs = number("deletedAtMs"),
+                parentId = text("parentId"),
+                forkStep = number("forkStep").toInt(),
+                children = (map["children"] as? Map<*, *>)?.entries?.mapNotNull { (id, step) ->
+                    (id as? String)?.let { it to ((step as? Number)?.toInt() ?: 0) }
+                }?.toMap().orEmpty(),
+                tracers = (map["tracers"] as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                pinned = map["pinned"] == true,
+                pending = text("pending"),
+                targetId = text("targetId"),
             )
         }
     }

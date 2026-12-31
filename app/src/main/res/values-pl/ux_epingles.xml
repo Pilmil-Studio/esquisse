@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">Przypnij</string>
+    <string name="ux_epingles_unpin">Odepnij</string>
+    <string name="ux_epingles_badge">Przypięta</string>
+    <string name="ux_epingles_pin_cd">Przypnij %1$s</string>
+    <string name="ux_epingles_unpin_cd">Odepnij %1$s</string>
+</resources>

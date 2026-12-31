@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Sampah</string>
+    <string name="ux_corbeille_kind_carnet">Buku</string>
+    <string name="ux_corbeille_carnet_message">Buku «%s» akan dipindahkan ke sampah.</string>
+    <string name="ux_corbeille_sheet_message">Lembar «%s» akan dipindahkan ke sampah.</string>
+    <string name="ux_corbeille_empty_state">Sampah kosong.</string>
+    <string name="ux_corbeille_empty_action">Kosongkan</string>
+    <string name="ux_corbeille_restore">Pulihkan</string>
+    <string name="ux_corbeille_restore_cd">Pulihkan %1$s</string>
+    <string name="ux_corbeille_delete_cd">Hapus permanen %1$s</string>
+    <string name="ux_corbeille_delete_title">Hapus permanen?</string>
+    <string name="ux_corbeille_delete_message">«%s» tidak dapat dipulihkan.</string>
+    <string name="ux_corbeille_empty_title">Kosongkan sampah?</string>
+    <string name="ux_corbeille_empty_message">Isinya tidak dapat dipulihkan.</string>
+</resources>

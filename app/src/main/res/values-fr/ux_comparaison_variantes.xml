@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_compare_title">Comparaison côte à côte</string>
+    <string name="ux_compare_action">Comparer</string>
+    <string name="ux_compare_reset">Réinitialiser</string>
+    <string name="ux_compare_left">Gauche : %1$s</string>
+    <string name="ux_compare_right">Droite : %1$s</string>
+</resources>

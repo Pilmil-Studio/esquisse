@@ -131,6 +131,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AnimationController
 import fr.pilmil.esquisse.atelier.ArrivalMessages
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.SheetSession
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
@@ -322,19 +323,32 @@ private fun SketchScreenContent(
     val canRedoState = remember(docDir) { mutableStateOf(false) }
     var canRedo by canRedoState
 
-    // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
-    val activeBrushState = rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
+    val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
+    val session = remember(docDir) {
+        AtelierController.restoreSession(
+            sheetDir = feuillet.dir,
+            presetIds = ALL_BRUSHES_INCLUDING_ERASER.map { it.id }.toSet(),
+            customIds = customBrushStore.loadAll().map { it.id }.toSet(),
+            extendedIds = BrushCatalog.ATELIER_EXTENDED_BRUSHES.map { it.id }.toSet(),
+        )
+    }
+
+    // Priorité à l'état d'instance, puis à celui du feuillet, sinon au dernier outil persisté.
+    val activeBrushState = rememberSaveable { mutableIntStateOf(session?.brushId ?: preferences.activeBrush) }
     var activeBrush by activeBrushState
-    val activeCustomBrushIdState = rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
+    val activeCustomBrushIdState = rememberSaveable {
+        mutableStateOf(if (session != null) session.customBrushId else preferences.activeCustomBrushId)
+    }
     var activeCustomBrushId by activeCustomBrushIdState
-    val activeExtendedBrushIdState = rememberSaveable { mutableStateOf<String?>(null) }
+    val activeExtendedBrushIdState = rememberSaveable { mutableStateOf(session?.extendedBrushId) }
     var activeExtendedBrushId by activeExtendedBrushIdState
-    var eraserVariantId by rememberSaveable { mutableIntStateOf(preferences.eraserVariantId) }
-    val isEraserSelectedState = rememberSaveable { mutableStateOf(preferences.eraserSelected) }
+    var eraserVariantId by rememberSaveable {
+        mutableIntStateOf(session?.eraserVariantId ?: preferences.eraserVariantId)
+    }
+    val isEraserSelectedState = rememberSaveable { mutableStateOf(session?.eraser ?: preferences.eraserSelected) }
     var isEraserSelected by isEraserSelectedState
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
 
-    val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
     val brushTipStore = remember(context) { BrushTipStore(File(context.filesDir, "brush-tips")) }
     val customBrushesState = remember { mutableStateOf(customBrushStore.loadAll()) }
     var customBrushes by customBrushesState
@@ -416,7 +430,7 @@ private fun SketchScreenContent(
 
     val radiusPxState = rememberSaveable {
         mutableFloatStateOf(
-            (brushSizes[currentBrushId]
+            (session?.sizePx ?: brushSizes[currentBrushId]
                 ?: preferences.getBrushSize(currentBrushId, currentDescriptor.defaultSizePx))
                 .coerceIn(currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
         )
@@ -424,7 +438,7 @@ private fun SketchScreenContent(
     var radiusPx by radiusPxState
     val opacityState = rememberSaveable {
         mutableFloatStateOf(
-            (brushOpacities[currentBrushId]
+            (session?.opacity ?: brushOpacities[currentBrushId]
                 ?: preferences.getBrushOpacity(currentBrushId, currentDescriptor.defaultOpacity))
                 .coerceIn(0.1f, 1.0f)
         )
@@ -467,7 +481,7 @@ private fun SketchScreenContent(
     }
 
     val selectedColorState = rememberSaveable {
-        mutableIntStateOf(preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
+        mutableIntStateOf(session?.colorArgb ?: preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
     }
     var selectedColor by selectedColorState
     val previousColorState = rememberSaveable { mutableIntStateOf(selectedColor) }
@@ -568,14 +582,39 @@ private fun SketchScreenContent(
             } else {
                 null
             },
-            persisted = libraryRepo.readFeuilletMeta(feuillet.dir).view,
+            persisted = session?.view ?: libraryRepo.readFeuilletMeta(feuillet.dir).view,
         )
     }
     // Écritures sur un scope IO propre : elles doivent survivre à la sortie de l'écran.
     val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     var viewSaveTick by remember(docDir) { mutableIntStateOf(0) }
     val latestView = remember(docDir) { arrayOfNulls<SavedView>(1) }
+    val canvasHolder = remember(docDir) { arrayOfNulls<EsquisseCanvasView>(1) }
+    // Ne lire ici que des états délégués : l'effet de sortie garde la fonction de la première composition.
+    fun saveSession() {
+        val canvas = canvasHolder[0] ?: return
+        AtelierController.saveSession(
+            feuillet.dir,
+            SheetSession(
+                brushId = activeBrush,
+                customBrushId = activeCustomBrushId,
+                extendedBrushId = activeExtendedBrushId,
+                eraser = isEraserSelected,
+                eraserVariantId = eraserVariantId,
+                colorArgb = selectedColorState.intValue,
+                sizePx = radiusPxState.floatValue,
+                opacity = opacityState.floatValue,
+                // Vue jamais affichée : garder le cadrage déjà enregistré.
+                view = if (canvas.width > 0) {
+                    SavedView.of(canvas.currentTransform, rootSize.width, rootSize.height)
+                } else {
+                    session?.view
+                },
+            ),
+        )
+    }
     fun flushView() {
+        saveSession()
         val v = latestView[0] ?: return
         latestView[0] = null
         val dir = feuillet.dir
@@ -645,7 +684,7 @@ private fun SketchScreenContent(
                 sheetReady = true
                 onFirstFrameRendered()
             },
-        )
+        ).also { canvasHolder[0] = it }
     }
 
     canvasView.brushType = if (isEraserSelected && !isFreeSketch) {
@@ -2383,6 +2422,55 @@ private fun SketchScreenContent(
                 liquifySettingsState = liquifySettingsState,
                 phoneBarInset = phoneBarInset,
             )
+            val comicBoard = controller.comicBoard
+            if (comicBoard.enabled) {
+                val dpi = fr.pilmil.esquisse.atelier.ComicBoardConfig.dpiFor(
+                    controller.physicalPaper,
+                    controller.canvasWidthPx,
+                )
+                val panels = comicBoard.panels(controller.canvasWidthPx, controller.canvasHeightPx, dpi)
+                val bleedPx = comicBoard.bleedPx(dpi)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val transform = currentViewTransform
+                    val mirror = currentDisplayMirror.value
+                    val accent = EsquisseColors.StudioAccent
+
+                    fun toScreen(x: Float, y: Float): Offset {
+                        val point = transform.canvasToScreen(x, y)
+                        return Offset(if (mirror) size.width - point.x else point.x, point.y)
+                    }
+
+                    fun drawGuide(left: Float, top: Float, right: Float, bottom: Float, alpha: Float) {
+                        val corners = listOf(
+                            toScreen(left, top),
+                            toScreen(right, top),
+                            toScreen(right, bottom),
+                            toScreen(left, bottom),
+                        )
+                        corners.forEachIndexed { index, corner ->
+                            drawLine(
+                                color = accent.copy(alpha = alpha),
+                                start = corner,
+                                end = corners[(index + 1) % corners.size],
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                    }
+
+                    if (bleedPx > 0f) {
+                        drawGuide(
+                            bleedPx,
+                            bleedPx,
+                            controller.canvasWidthPx - bleedPx,
+                            controller.canvasHeightPx - bleedPx,
+                            alpha = 0.55f,
+                        )
+                    }
+                    panels.forEach { panel ->
+                        drawGuide(panel.leftPx, panel.topPx, panel.rightPx, panel.bottomPx, alpha = 0.9f)
+                    }
+                }
+            }
             SketchGradientOverlay(
                 gradientTypeState = gradientTypeState,
                 gradientUseSecondColor = gradientUseSecondColor,

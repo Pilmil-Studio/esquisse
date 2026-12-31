@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_stockage_title">Espace de stockage</string>
+    <string name="ux_stockage_insufficient">L’espace disponible (%1$d Mio) risque d’être insuffisant pour cette opération (estimation : %2$d Mio).</string>
+    <string name="ux_stockage_unavailable">Impossible de mesurer l’espace disponible (estimation : %1$d Mio requis).</string>
+    <string name="ux_stockage_choose_other">Autre destination</string>
+    <string name="ux_stockage_continue">Continuer</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">템플릿</string>
+    <string name="ux_gabarits_name">템플릿 이름</string>
+    <string name="ux_gabarits_save">저장</string>
+    <string name="ux_gabarits_empty">저장된 템플릿이 없습니다.</string>
+    <string name="ux_gabarits_apply">적용</string>
+    <string name="ux_gabarits_apply_cd">%1$s 적용</string>
+    <string name="ux_gabarits_delete">삭제</string>
+    <string name="ux_gabarits_delete_cd">%1$s 삭제</string>
+    <string name="ux_gabarits_delete_title">템플릿을 삭제할까요?</string>
+    <string name="ux_gabarits_cancel">취소</string>
+    <string name="ux_gabarits_limit_canvas">이 기기에는 캔버스가 너무 큽니다.</string>
+    <string name="ux_gabarits_limit_layers">이 기기에는 레이어가 너무 많습니다.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="other">레이어 %d개</item>
+    </plurals>
+</resources>

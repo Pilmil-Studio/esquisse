@@ -1,0 +1,107 @@
+<resources>
+    <string name="ux_preflight_title">Précontrôle d’export</string>
+    <string name="ux_preflight_action_export">Exporter</string>
+    <string name="ux_preflight_action_cancel">Annuler</string>
+    <string name="ux_preflight_paper_toggle">Fond papier</string>
+    <string name="ux_preflight_section_format">Format</string>
+    <string name="ux_preflight_section_output">Dimensions et fond</string>
+    <string name="ux_preflight_section_structure">Calques et limites</string>
+    <string name="ux_preflight_label_dimensions">Dimensions finales</string>
+    <string name="ux_preflight_dim_rescaled">Réduit depuis %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d ppp</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparence</string>
+    <string name="ux_preflight_paper_opaque_grain">Fond papier opaque (%1$s, grain conservé)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Fond papier opaque (%1$s, sans grain)</string>
+    <string name="ux_preflight_paper_transparent">Fond transparent, teinte et grain du papier omis</string>
+    <string name="ux_preflight_paper_psd">Calques transparents ; papier limité à l’aperçu composite</string>
+    <string name="ux_preflight_paper_ora">Calques transparents ; papier conservé pour Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Fond papier uni (%1$s), sans texture de grain</string>
+    <string name="ux_preflight_impact_limited">Limité</string>
+    <string name="ux_preflight_impact_flattened">Aplati</string>
+    <string name="ux_preflight_impact_preserved">Conservé</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d calque visible</item>
+        <item quantity="other">%1$d calques visibles</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Calque unique sans perte de structure.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d calque visible fusionné en une image</item>
+        <item quantity="other">%1$d calques visibles fusionnés en une image</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d calque vectoriel converti en pixels</item>
+        <item quantity="other">%1$d calques vectoriels convertis en pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d masque conservé et modifiable</item>
+        <item quantity="other">%1$d masques conservés et modifiables</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d masque actif aplati dans l’image</item>
+        <item quantity="other">%1$d masques actifs aplatis dans l’image</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d masque actif appliqué aux pixels des calques</item>
+        <item quantity="other">%1$d masques actifs appliqués aux pixels des calques</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d calque masqué converti en image PNG intégrée</item>
+        <item quantity="other">%1$d calques masqués convertis en image PNG intégrée</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d masque de groupe ignoré en SVG</item>
+        <item quantity="other">%1$d masques de groupe ignorés en SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d masque désactivé non enregistré</item>
+        <item quantity="other">%1$d masques désactivés non enregistrés</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d masque d’écrêtage figé dans les pixels</item>
+        <item quantity="other">%1$d masques d’écrêtage figés dans les pixels</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d groupe conservé (profondeur max. %2$d)</item>
+        <item quantity="other">%1$d groupes conservés (profondeur max. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d groupe aplati (profondeur max. %2$d)</item>
+        <item quantity="other">%1$d groupes aplatis (profondeur max. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d groupe Transmettre à opacité réduite peut varier hors d’Esquisse</item>
+        <item quantity="other">%1$d groupes Transmettre à opacité réduite peuvent varier hors d’Esquisse</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d élément au-delà de la profondeur %2$d omis en SVG</item>
+        <item quantity="other">%1$d éléments au-delà de la profondeur %2$d omis en SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d calque caché exclu du fichier</item>
+        <item quantity="other">%1$d calques cachés exclus du fichier</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d calque caché inclus dans le fichier</item>
+        <item quantity="other">%1$d calques cachés inclus dans le fichier</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d mode de fusion conservé</item>
+        <item quantity="other">%1$d modes de fusion conservés</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d mode de fusion composé dans l’image</item>
+        <item quantity="other">%1$d modes de fusion composés dans l’image</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d mode de fusion rendu sans le fond papier</item>
+        <item quantity="other">%1$d modes de fusion rendus sans le fond papier</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d mode Ajouter remplacé par Normal en SVG</item>
+        <item quantity="other">%1$d modes Ajouter remplacés par Normal en SVG</item>
+    </plurals>
+</resources>

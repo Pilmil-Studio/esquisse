@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Sjablonen</string>
+    <string name="ux_gabarits_name">Naam van sjabloon</string>
+    <string name="ux_gabarits_save">Opslaan</string>
+    <string name="ux_gabarits_empty">Geen opgeslagen sjablonen.</string>
+    <string name="ux_gabarits_apply">Toepassen</string>
+    <string name="ux_gabarits_apply_cd">%1$s toepassen</string>
+    <string name="ux_gabarits_delete">Verwijderen</string>
+    <string name="ux_gabarits_delete_cd">%1$s verwijderen</string>
+    <string name="ux_gabarits_delete_title">Sjabloon verwijderen?</string>
+    <string name="ux_gabarits_cancel">Annuleren</string>
+    <string name="ux_gabarits_limit_canvas">Canvas te groot voor dit apparaat.</string>
+    <string name="ux_gabarits_limit_layers">Te veel lagen voor dit apparaat.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d laag</item>
+        <item quantity="other">%d lagen</item>
+    </plurals>
+</resources>

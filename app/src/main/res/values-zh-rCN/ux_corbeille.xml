@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">回收站</string>
+    <string name="ux_corbeille_kind_carnet">速写本</string>
+    <string name="ux_corbeille_carnet_message">速写本“%s”将移至回收站。</string>
+    <string name="ux_corbeille_sheet_message">画页“%s”将移至回收站。</string>
+    <string name="ux_corbeille_empty_state">回收站是空的。</string>
+    <string name="ux_corbeille_empty_action">清空</string>
+    <string name="ux_corbeille_restore">恢复</string>
+    <string name="ux_corbeille_restore_cd">恢复%1$s</string>
+    <string name="ux_corbeille_delete_cd">永久删除%1$s</string>
+    <string name="ux_corbeille_delete_title">永久删除？</string>
+    <string name="ux_corbeille_delete_message">“%s”将无法恢复。</string>
+    <string name="ux_corbeille_empty_title">清空回收站？</string>
+    <string name="ux_corbeille_empty_message">其中的内容将无法恢复。</string>
+</resources>

@@ -36,6 +36,7 @@ import fr.pilmil.esquisse.export.PdfNotebookExporter
 import fr.pilmil.esquisse.export.PdfSheetInput
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.FeuilletEntry
+import fr.pilmil.esquisse.library.TrashEntry
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.PaperTint
@@ -100,7 +101,15 @@ fun EsquisseApp(
     var activePromptBanner by rememberSaveable { mutableStateOf<String?>(null) }
 
     var carnets by remember { mutableStateOf<List<CarnetEntry>>(emptyList()) }
+    var pinnedByCarnet by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    val templateStore = remember(context) {
+        fr.pilmil.esquisse.library.SheetTemplateStore(
+            java.io.File(context.filesDir, fr.pilmil.esquisse.library.SheetTemplateStore.DIRECTORY),
+        )
+    }
+    var templates by remember { mutableStateOf<List<fr.pilmil.esquisse.library.SheetTemplate>>(emptyList()) }
     var thumbVersion by remember { mutableIntStateOf(0) }
+    var trash by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
     var onboardingState by remember { mutableStateOf(OnboardingState(step = OnboardingStep.COMPLETED)) }
     var splashVisible by rememberSaveable(showOpeningVeil) { mutableStateOf(showOpeningVeil) }
     var initialCanvasReady by rememberSaveable { mutableStateOf(false) }
@@ -113,7 +122,22 @@ fun EsquisseApp(
     val copySuffix = context.getString(R.string.copy_suffix)
 
     suspend fun reloadLibrary() {
-        carnets = withContext(Dispatchers.IO) { repository.listCarnets() }
+        val (loadedCarnets, loadedPins) = withContext(Dispatchers.IO) {
+            val list = repository.listCarnets()
+            list to repository.readPinnedByCarnet(list)
+        }
+        carnets = loadedCarnets
+        pinnedByCarnet = loadedPins
+        trash = withContext(Dispatchers.IO) { repository.listTrash() }
+        templates = withContext(Dispatchers.IO) { templateStore.list() }
+    }
+
+    fun trashAction(action: () -> Boolean) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching(action).getOrDefault(false) }
+            if (!ok) Toast.makeText(context, R.string.msg_action_failed, Toast.LENGTH_SHORT).show()
+            reloadLibrary()
+        }
     }
 
     LaunchedEffect(prefsOrNull) {
@@ -124,9 +148,9 @@ fun EsquisseApp(
         }
 
         var demoCarnetId: String? = null
-        val initialData = withContext(Dispatchers.IO) {
+        val (initialData, initialPins) = withContext(Dispatchers.IO) {
             val existing = repository.listCarnets()
-            if (launchNewSketch) {
+            val triple = if (launchNewSketch) {
                 val carnet = existing.firstOrNull() ?: repository.createCarnet(defaultCarnetName)
                 val sheet = repository.createFeuillet(
                     carnetId = carnet.meta.id,
@@ -153,9 +177,11 @@ fun EsquisseApp(
                 // n'a lieu qu'après un arrêt du système, via la route sauvegardée (rememberSaveable).
                 Triple(existing, null, AppRoute.GALLERY)
             }
+            triple to repository.readPinnedByCarnet(triple.first)
         }
 
         carnets = initialData.first
+        pinnedByCarnet = initialPins
         val targetSheet = initialData.second
         if (targetSheet != null) {
             activeCarnetId = targetSheet.carnetId
@@ -353,6 +379,28 @@ fun EsquisseApp(
                 GalleryScreen(
                 carnets = carnets,
                 selectedCarnetId = activeCarnetId,
+                pinnedByCarnet = pinnedByCarnet,
+                templates = templates,
+                onCreateFromTemplate = { carnetId, template ->
+                    scope.launch {
+                        val sheet = withContext(Dispatchers.IO) {
+                            val existingCount = repository.listFeuillets(carnetId).size
+                            repository.createFeuilletFromTemplate(
+                                carnetId = carnetId,
+                                template = template,
+                                title = context.getString(R.string.feuillet_default_title, existingCount + 1),
+                            )
+                        }
+                        reloadLibrary()
+                        if (sheet != null) openFeuillet(sheet)
+                    }
+                },
+                onDeleteTemplate = { templateId ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { templateStore.delete(templateId) }
+                        templates = withContext(Dispatchers.IO) { templateStore.list() }
+                    }
+                },
                 thumbVersion = thumbVersion,
                 onThumbnailGenerated = { thumbVersion++ },
                 onSelectCarnet = { id -> activeCarnetId = id },
@@ -437,7 +485,7 @@ fun EsquisseApp(
                     scope.launch {
                         val dependents = withContext(Dispatchers.IO) {
                             repository.feuilletDependents(carnetId, feuilletId)
-                                .also { if (it.isEmpty()) repository.deleteFeuillet(carnetId, feuilletId) }
+                                .also { if (it.isEmpty()) repository.trashFeuillet(carnetId, feuilletId) }
                         }
                         if (dependents.isNotEmpty()) {
                             val titles = dependents.joinToString { it.meta.title }
@@ -476,7 +524,7 @@ fun EsquisseApp(
                 onDeleteCarnet = { carnetId ->
                     scope.launch {
                         withContext(Dispatchers.IO) {
-                            repository.deleteCarnet(carnetId)
+                            repository.trashCarnet(carnetId)
                         }
                         reloadLibrary()
                         if (activeCarnetId == carnetId) {
@@ -634,6 +682,26 @@ fun EsquisseApp(
                     scope.launch {
                         withContext(Dispatchers.IO) { repository.setSheetOrder(carnetId, order) }
                         reloadLibrary()
+                    }
+                },
+                trash = trash,
+                onOpenTrash = { scope.launch { reloadLibrary() } },
+                onRestoreTrash = { id ->
+                    val suffix = context.getString(R.string.restored_suffix)
+                    trashAction { repository.restoreTrash(id, suffix) }
+                },
+                onDeleteTrash = { id -> trashAction { repository.deleteTrash(id) } },
+                onEmptyTrash = { trashAction { repository.emptyTrash() } },
+                onSetSheetPinned = { carnetId, feuilletId, pinned ->
+                    scope.launch {
+                        val updatedPins = withContext(Dispatchers.IO) {
+                            runCatching { repository.setFeuilletPinned(carnetId, feuilletId, pinned) }.getOrNull()
+                        }
+                        if (updatedPins != null) {
+                            pinnedByCarnet = pinnedByCarnet + (carnetId to updatedPins)
+                        } else {
+                            Toast.makeText(context, R.string.msg_action_failed, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
                 onOpenArtistIdentity = { showArtistIdentityDialog = true },

@@ -1,0 +1,149 @@
+<resources>
+    <string name="ux_preflight_title">Перевірка перед експортом</string>
+    <string name="ux_preflight_action_export">Експортувати</string>
+    <string name="ux_preflight_action_cancel">Скасувати</string>
+    <string name="ux_preflight_paper_toggle">Тло паперу</string>
+    <string name="ux_preflight_section_format">Формат</string>
+    <string name="ux_preflight_section_output">Розміри та тло</string>
+    <string name="ux_preflight_section_structure">Шари та обмеження</string>
+    <string name="ux_preflight_label_dimensions">Кінцевий розмір</string>
+    <string name="ux_preflight_dim_rescaled">Зменшено з %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d мм · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d сторінка</item>
+        <item quantity="few">%1$d сторінки</item>
+        <item quantity="many">%1$d сторінок</item>
+        <item quantity="other">%1$d сторінки</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Прозорість</string>
+    <string name="ux_preflight_paper_opaque_grain">Непрозоре тло паперу (%1$s, зерно збережено)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Непрозоре тло паперу (%1$s, гладке)</string>
+    <string name="ux_preflight_paper_transparent">Прозоре тло, без відтінку й зерна паперу</string>
+    <string name="ux_preflight_paper_psd">Прозорі шари; папір лише у зведеному перегляді</string>
+    <string name="ux_preflight_paper_ora">Прозорі шари; папір збережено для Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Суцільне тло паперу (%1$s), без текстури зерна</string>
+    <string name="ux_preflight_impact_limited">Обмежено</string>
+    <string name="ux_preflight_impact_flattened">Зведено</string>
+    <string name="ux_preflight_impact_preserved">Збережено</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d видимий шар</item>
+        <item quantity="few">%1$d видимі шари</item>
+        <item quantity="many">%1$d видимих шарів</item>
+        <item quantity="other">%1$d видимого шару</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Один шар без втрати структури.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d видимий шар об’єднано в одне зображення</item>
+        <item quantity="few">%1$d видимі шари об’єднано в одне зображення</item>
+        <item quantity="many">%1$d видимих шарів об’єднано в одне зображення</item>
+        <item quantity="other">%1$d видимого шару об’єднано в одне зображення</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d векторний шар перетворено на пікселі</item>
+        <item quantity="few">%1$d векторні шари перетворено на пікселі</item>
+        <item quantity="many">%1$d векторних шарів перетворено на пікселі</item>
+        <item quantity="other">%1$d векторного шару перетворено на пікселі</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d маску збережено редагованою</item>
+        <item quantity="few">%1$d маски збережено редагованими</item>
+        <item quantity="many">%1$d масок збережено редагованими</item>
+        <item quantity="other">%1$d маски збережено редагованою</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d активну маску зведено в зображення</item>
+        <item quantity="few">%1$d активні маски зведено в зображення</item>
+        <item quantity="many">%1$d активних масок зведено в зображення</item>
+        <item quantity="other">%1$d активної маски зведено в зображення</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d активну маску запечено в пікселі шару</item>
+        <item quantity="few">%1$d активні маски запечено в пікселі шарів</item>
+        <item quantity="many">%1$d активних масок запечено в пікселі шарів</item>
+        <item quantity="other">%1$d активної маски запечено в пікселі шарів</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d шар із маскою растеризовано у вбудований PNG</item>
+        <item quantity="few">%1$d шари з маскою растеризовано у вбудований PNG</item>
+        <item quantity="many">%1$d шарів із маскою растеризовано у вбудований PNG</item>
+        <item quantity="other">%1$d шару з маскою растеризовано у вбудований PNG</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d маску групи пропущено у SVG</item>
+        <item quantity="few">%1$d маски груп пропущено у SVG</item>
+        <item quantity="many">%1$d масок груп пропущено у SVG</item>
+        <item quantity="other">%1$d маски групи пропущено у SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d вимкнену маску не збережено</item>
+        <item quantity="few">%1$d вимкнені маски не збережено</item>
+        <item quantity="many">%1$d вимкнених масок не збережено</item>
+        <item quantity="other">%1$d вимкненої маски не збережено</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d відсічну маску запечено в пікселі</item>
+        <item quantity="few">%1$d відсічні маски запечено в пікселі</item>
+        <item quantity="many">%1$d відсічних масок запечено в пікселі</item>
+        <item quantity="other">%1$d відсічної маски запечено в пікселі</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d групу збережено (макс. глибина %2$d)</item>
+        <item quantity="few">%1$d групи збережено (макс. глибина %2$d)</item>
+        <item quantity="many">%1$d груп збережено (макс. глибина %2$d)</item>
+        <item quantity="other">%1$d групи збережено (макс. глибина %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d групу зведено (макс. глибина %2$d)</item>
+        <item quantity="few">%1$d групи зведено (макс. глибина %2$d)</item>
+        <item quantity="many">%1$d груп зведено (макс. глибина %2$d)</item>
+        <item quantity="other">%1$d групи зведено (макс. глибина %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d група Пропускання зі зменшеною непрозорістю може відрізнятися в інших програмах</item>
+        <item quantity="few">%1$d групи Пропускання зі зменшеною непрозорістю можуть відрізнятися в інших програмах</item>
+        <item quantity="many">%1$d груп Пропускання зі зменшеною непрозорістю можуть відрізнятися в інших програмах</item>
+        <item quantity="other">%1$d групи Пропускання зі зменшеною непрозорістю може відрізнятися в інших програмах</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d елемент понад глибину %2$d пропущено у SVG</item>
+        <item quantity="few">%1$d елементи понад глибину %2$d пропущено у SVG</item>
+        <item quantity="many">%1$d елементів понад глибину %2$d пропущено у SVG</item>
+        <item quantity="other">%1$d елемента понад глибину %2$d пропущено у SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d прихований шар виключено з файлу</item>
+        <item quantity="few">%1$d приховані шари виключено з файлу</item>
+        <item quantity="many">%1$d прихованих шарів виключено з файлу</item>
+        <item quantity="other">%1$d прихованого шару виключено з файлу</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d прихований шар включено у файл</item>
+        <item quantity="few">%1$d приховані шари включено у файл</item>
+        <item quantity="many">%1$d прихованих шарів включено у файл</item>
+        <item quantity="other">%1$d прихованого шару включено у файл</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d режим змішування збережено</item>
+        <item quantity="few">%1$d режими змішування збережено</item>
+        <item quantity="many">%1$d режимів змішування збережено</item>
+        <item quantity="other">%1$d режиму змішування збережено</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d режим змішування зведено в зображення</item>
+        <item quantity="few">%1$d режими змішування зведено в зображення</item>
+        <item quantity="many">%1$d режимів змішування зведено в зображення</item>
+        <item quantity="other">%1$d режиму змішування зведено в зображення</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d режим змішування обчислено без тла паперу</item>
+        <item quantity="few">%1$d режими змішування обчислено без тла паперу</item>
+        <item quantity="many">%1$d режимів змішування обчислено без тла паперу</item>
+        <item quantity="other">%1$d режиму змішування обчислено без тла паперу</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d режим Додавання замінено на Звичайний у SVG</item>
+        <item quantity="few">%1$d режими Додавання замінено на Звичайний у SVG</item>
+        <item quantity="many">%1$d режимів Додавання замінено на Звичайний у SVG</item>
+        <item quantity="other">%1$d режиму Додавання замінено на Звичайний у SVG</item>
+    </plurals>
+</resources>

@@ -132,6 +132,9 @@ class AtelierController(
     var nodes by mutableStateOf<List<EngineNode>>(emptyList())
         private set
 
+    var comicBoard by mutableStateOf(ComicBoardConfig())
+    val physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? get() = feuillet.meta.physicalPaper
+
     /** Limites de l'appareil transmises au moteur. */
     var maxGroupDepth by mutableStateOf(RamTier.RAM_2G.maxGroupDepth)
         private set
@@ -394,6 +397,7 @@ class AtelierController(
         if (!refreshQueued.compareAndSet(false, true)) return
         view.runOnEngine { e ->
             refreshQueued.set(false)
+            applyPendingTemplateLayersIfNeeded(e)
             val tree = e.nodes()
             val list = tree.filterNot { it.isGroup }.map { it.toLayer() }
             val count = e.historyCount()
@@ -2881,7 +2885,79 @@ class AtelierController(
         }
     }
 
+    fun exportPreflightInput(withPaper: Boolean = true): fr.pilmil.esquisse.export.ExportPreflightInput =
+        fr.pilmil.esquisse.export.ExportPreflightInput.fromFeuillet(
+            meta = feuillet.meta,
+            nodes = nodes,
+            canvasWidthPx = view.canvasWidthPx,
+            canvasHeightPx = view.canvasHeightPx,
+            withPaper = withPaper,
+            paperColorArgb = paperArgb,
+            paperGrain = paperGrain,
+        )
+
+    fun buildSheetTemplate(name: String): fr.pilmil.esquisse.library.SheetTemplate {
+        val templateLayers = nodes.filterNot { it.isGroup }.map { node ->
+            fr.pilmil.esquisse.library.SheetTemplateLayer(
+                name = node.name,
+                opacity = node.opacity,
+                blendMode = node.blendMode,
+                visible = node.visible,
+            )
+        }.ifEmpty {
+            listOf(
+                fr.pilmil.esquisse.library.SheetTemplateLayer(
+                    name = context.getString(R.string.layer_default_name, 1),
+                    opacity = 1f,
+                    blendMode = EsquisseConstants.BLEND_NORMAL,
+                    visible = true,
+                ),
+            )
+        }
+        return fr.pilmil.esquisse.library.SheetTemplate(
+            id = java.util.UUID.randomUUID().toString(),
+            name = fr.pilmil.esquisse.library.SheetTemplateStore.cleanName(name),
+            widthPx = view.canvasWidthPx,
+            heightPx = view.canvasHeightPx,
+            physicalPaper = feuillet.meta.physicalPaper,
+            paperColorArgb = paperArgb,
+            paperTexture = paperTexture.code,
+            paperGrain = paperGrain,
+            layers = templateLayers,
+            createdAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    private fun applyPendingTemplateLayersIfNeeded(e: EsquisseEngine) {
+        val templateLayers = fr.pilmil.esquisse.library.SheetTemplateStore.readAndClearPendingLayers(feuillet.dir) ?: return
+        val existing = e.layers()
+        if (existing.size != 1) return
+        val first = templateLayers.first()
+        e.layerSetName(existing.first().id, first.name)
+        e.layerSetProps(existing.first().id, first.opacity, first.blendMode, first.visible, false, false)
+        for (index in 1 until templateLayers.size) {
+            val spec = templateLayers[index]
+            val newId = e.layerAdd(index)
+            if (newId < 0) break
+            e.layerSetName(newId, spec.name)
+            e.layerSetProps(newId, spec.opacity, spec.blendMode, spec.visible, false, false)
+        }
+    }
+
     companion object {
+        /** État laissé sur ce feuillet ; lu avant la création de la vue, donc avant celle du contrôleur. */
+        fun restoreSession(
+            sheetDir: File,
+            presetIds: Set<Int>,
+            customIds: Set<String>,
+            extendedIds: Set<String>,
+        ): SheetSession? = SheetSessionStore.read(sheetDir)?.withKnownBrushes(presetIds, customIds, extendedIds)
+
+        /** Sans blocage : l'écriture se fait en arrière-plan et survit à la sortie de l'écran. */
+        fun saveSession(sheetDir: File, session: SheetSession) {
+            SheetSessionStore.save(sheetDir, session)
+        }
+
         private const val THUMB_SIDE = 64
         private val IDENTITY_MATRIX = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
         private const val TIMELAPSE_SIDE = 720
