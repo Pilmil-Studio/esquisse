@@ -21,6 +21,7 @@
 #include "MetalRenderBackend.hpp"
 #include "MetalShaderTypes.h"
 #include "esquisse_metal.h"
+#include "core/Mosaic.hpp"
 #include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -2975,15 +2976,20 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         }
 
         const bool partial = !dirty.empty() && surfaceValid_;
-        int sx0 = 0, sy0 = 0, sx1 = screenW, sy1 = screenH;
-        if (partial) {
-            const float xs[2] = {static_cast<float>(dirty.x0), static_cast<float>(dirty.x1)};
-            const float ys[2] = {static_cast<float>(dirty.y0), static_cast<float>(dirty.y1)};
+        // Motif raccordable : la feuille et ses voisines, chacune avec son rectangle sale. Sans motif, une seule.
+        const MosaicCopies mosaic = mosaicCopies(tileableMode_, canvasW_, canvasH_);
+        std::array<std::array<float, 9>, 9> copyView{};
+        std::array<MTLScissorRect, 9> sheetBox{};
+        std::array<MTLScissorRect, 9> dirtyBox{};
+        const auto screenBox = [screenW, screenH](const float* m, float left, float top, float right,
+                                                  float bottom) {
+            const float xs[2] = {left, right};
+            const float ys[2] = {top, bottom};
             float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
             for (int iy = 0; iy < 2; ++iy) {
                 for (int ix = 0; ix < 2; ++ix) {
                     float px = 0.0f, py = 0.0f;
-                    transformPoint2D(viewRow, xs[ix], ys[iy], px, py);
+                    transformPoint2D(m, xs[ix], ys[iy], px, py);
                     if (ix == 0 && iy == 0) {
                         minX = maxX = px;
                         minY = maxY = py;
@@ -2996,14 +3002,37 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
                 }
             }
             // Marge de 2 px : évite une frange de filtrage au bord d'une zone effacée (clearWet).
-            sx0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
-            sy0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
-            sx1 = std::min(screenW, static_cast<int>(std::ceil(maxX)) + 2);
-            sy1 = std::min(screenH, static_cast<int>(std::ceil(maxY)) + 2);
-            if (sx0 >= sx1 || sy0 >= sy1) {
-                return;
-            }
+            const int x0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
+            const int y0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
+            const int x1 = std::min(screenW, static_cast<int>(std::ceil(maxX)) + 2);
+            const int y1 = std::min(screenH, static_cast<int>(std::ceil(maxY)) + 2);
+            return MTLScissorRect{static_cast<NSUInteger>(x0), static_cast<NSUInteger>(y0),
+                                  static_cast<NSUInteger>(std::max(0, x1 - x0)),
+                                  static_cast<NSUInteger>(std::max(0, y1 - y0))};
+        };
+        const auto empty = [](const MTLScissorRect& r) { return r.width == 0 || r.height == 0; };
+        const auto overlaps = [](const MTLScissorRect& a, const MTLScissorRect& b) {
+            return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        };
+        bool anyBox = false;
+        for (int c = 0; c < mosaic.count; ++c) {
+            const auto k = static_cast<std::size_t>(c);
+            const auto [dx, dy] = mosaic.offsets[k];
+            mosaicView(viewRow, dx, dy, copyView[k].data());
+            sheetBox[k] = screenBox(copyView[k].data(), 0.0f, 0.0f, static_cast<float>(canvasW_),
+                                    static_cast<float>(canvasH_));
+            dirtyBox[k] = partial
+                              ? screenBox(copyView[k].data(), static_cast<float>(dirty.x0),
+                                          static_cast<float>(dirty.y0), static_cast<float>(dirty.x1),
+                                          static_cast<float>(dirty.y1))
+                              : MTLScissorRect{0, 0, static_cast<NSUInteger>(screenW),
+                                               static_cast<NSUInteger>(screenH)};
+            anyBox = anyBox || !empty(dirtyBox[k]);
         }
+        if (!anyBox) {
+            return;
+        }
+        const int regions = partial ? mosaic.count : 1;
 
         float wsColor[3]{};
         unpackColorRgb(options_.workspaceColor, wsColor);
@@ -3077,6 +3106,7 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         u.finalMode = finalMode_ ? 1 : 0;
         u.activeBlendMode = static_cast<int>(activeBlendMode_);
         u.grayscale = options_.grayscale ? 1 : 0;
+        u.negative = options_.negative ? 1 : 0;
         u.gridType = static_cast<int>(options_.grid);
         u.hasSel = selectionOn() ? 1 : 0;
         u.hasLift = drawLift ? 1 : 0;
@@ -3093,20 +3123,31 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         passDesc_.colorAttachments[0].clearColor = MTLClearColorMake(wsColor[0], wsColor[1], wsColor[2], 1.0);
         id<MTLRenderCommandEncoder> enc = [commandBuffer() renderCommandEncoderWithDescriptor:passDesc_];
 
-        // 1. Fond de l'espace de travail (déjà posé par l'effacement quand toute la surface est recomposée).
+        // 1. Fond de l'espace de travail (déjà posé par l'effacement quand toute la surface est recomposée). Tous les
+        //    fonds avant la première feuille : deux régions voisines peuvent se recouvrir.
         if (partial) {
-            const MTLScissorRect scissor = {static_cast<NSUInteger>(sx0), static_cast<NSUInteger>(sy0),
-                                            static_cast<NSUInteger>(sx1 - sx0), static_cast<NSUInteger>(sy1 - sy0)};
-            [enc setScissorRect:scissor];
             const simd_float4 fill = simd_make_float4(wsColor[0], wsColor[1], wsColor[2], 1.0f);
             [enc setRenderPipelineState:fillPso_];
             [enc setFragmentBytes:&fill length:sizeof(fill) atIndex:0];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            for (int r = 0; r < regions; ++r) {
+                const MTLScissorRect region = dirtyBox[static_cast<std::size_t>(r)];
+                if (!empty(region)) {
+                    [enc setScissorRect:region];
+                    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                }
+            }
         }
+
+        const auto setCopyView = [&](std::size_t k, NSUInteger index) {
+            const float* m = copyView[k].data();
+            vu.view.columns[0] = simd_make_float3(m[0], m[3], m[6]);
+            vu.view.columns[1] = simd_make_float3(m[1], m[4], m[7]);
+            vu.view.columns[2] = simd_make_float3(m[2], m[5], m[8]);
+            [enc setVertexBytes:&vu length:sizeof(vu) atIndex:index];
+        };
 
         // 2. Feuille papier + below + active (+ wet, écrêtage) + above (ou above seul en mode final) + grille.
         [enc setRenderPipelineState:presentCanvasPso_];
-        [enc setVertexBytes:&vu length:sizeof(vu) atIndex:0];
         [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
         [enc setFragmentSamplerState:canvasSampler atIndex:0];
         [enc setFragmentTexture:below_ atIndex:0];
@@ -3123,7 +3164,21 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc setFragmentTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:10];
         [enc setFragmentTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:11];
         [enc setFragmentBytes:&live length:sizeof(live) atIndex:1];
-        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+        for (int r = 0; r < regions; ++r) {
+            const MTLScissorRect region = dirtyBox[static_cast<std::size_t>(r)];
+            if (empty(region)) {
+                continue;
+            }
+            [enc setScissorRect:region];
+            for (int c = 0; c < mosaic.count; ++c) {
+                const auto k = static_cast<std::size_t>(c);
+                if (mosaic.count > 1 && !overlaps(region, sheetBox[k])) {
+                    continue;
+                }
+                setCopyView(k, 0);
+                [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+            }
+        }
 
         // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).
         if (drawDabs && dabs.ptr != nullptr && drawDabCount > 0) {
@@ -3148,20 +3203,30 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.activeClipped = activeClipped_ ? 1 : 0;
             du.hasClipBase = clipBase_ != nil ? 1 : 0;
             du.grayscale = options_.grayscale ? 1 : 0;
+            du.negative = options_.negative ? 1 : 0;
 
             [enc setRenderPipelineState:presentDabsPso_];
             [enc setVertexBuffer:dabs.buffer offset:dabs.offset atIndex:0];
-            [enc setVertexBytes:&vu length:sizeof(vu) atIndex:1];
             [enc setFragmentBytes:&du length:sizeof(du) atIndex:0];
             [enc setFragmentSamplerState:canvasSampler atIndex:0];
             [enc setFragmentTexture:paper_ atIndex:0];
             [enc setFragmentTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:1];
             [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
             [enc setFragmentTexture:(tipTex != nil ? tipTex : dummy_) atIndex:3];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
-                    vertexStart:0
-                    vertexCount:4
-                  instanceCount:static_cast<NSUInteger>(drawDabCount)];
+            // Une passe par feuille, limitée à sa région : chaque pixel d'une feuille ne les mélange qu'une fois.
+            for (int c = 0; c < mosaic.count; ++c) {
+                const auto k = static_cast<std::size_t>(c);
+                const MTLScissorRect region = dirtyBox[k];
+                if (empty(region) || (mosaic.count > 1 && !overlaps(region, sheetBox[k]))) {
+                    continue;
+                }
+                [enc setScissorRect:region];
+                setCopyView(k, 1);
+                [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
+                        vertexStart:0
+                        vertexCount:4
+                      instanceCount:static_cast<NSUInteger>(drawDabCount)];
+            }
         }
         [enc endEncoding];
         surfaceValid_ = true;

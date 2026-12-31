@@ -47,7 +47,7 @@ internal fun BoxScope.SketchTimePanels(
     if (historyOpen && !isFreeSketch) {
         HistoryStrip(
             controller = controller,
-            onFork = { step -> historyOpen = false; controller.createVariant(step, scope) },
+            onFork = { step -> historyOpen = false; controller.variantNameStep = step },
             onRestyle = { step, recolor -> historyOpen = false; controller.restyleStroke(step, recolor, scope) },
             onExportRange = { startStep, endStep ->
                 historyOpen = false
@@ -70,6 +70,8 @@ internal fun BoxScope.SketchTimePanels(
             onStepTick = { haptic.tick() },
         )
     }
+
+    VariantNameDialog(controller, scope)
 
     // Panneau des variantes (branches)
     if (variantsOpen && !isFreeSketch) {

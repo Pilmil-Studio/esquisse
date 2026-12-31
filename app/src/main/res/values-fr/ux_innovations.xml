@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Rétroviseur d\'atelier</string>
     <string name="innov_mirror_bw">Noir et blanc perceptuel</string>
     <string name="innov_mirror_flip">Miroir rapide</string>
+    <string name="innov_mirror_negative">Négatif</string>
     <string name="innov_mirror_grid_none">Sans grille de proportions</string>
     <string name="innov_mirror_grid_thirds">Règle des tiers</string>
     <string name="innov_mirror_grid_golden">Nombre d\'or</string>

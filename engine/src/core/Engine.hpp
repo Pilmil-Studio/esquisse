@@ -145,7 +145,7 @@ public:
     // Affichage seul : queue vive dès le début du trait, avant l'émission du premier point (défaut : activée).
     void setTailFromPendingStart(bool on) noexcept { tailFromPendingStart_ = on; }
     int setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
-                          int grid, float gridSpacing, std::uint32_t gridColor);
+                          int grid, float gridSpacing, std::uint32_t gridColor, bool negative = false);
     int setGridSnap(bool enabled, int gridType, float spacingPx);
     void setImportedPaper(std::uint32_t argb, float strength, const std::string& grainId);
     int getImportedPaper(std::uint32_t* outArgb, float* outStrength, char* outGrainId,
@@ -237,7 +237,9 @@ public:
     int mergePeerDocument(const char* peerDir, const char* label, es_peer_merge_report* out);
     int historyStrokeAt(float x, float y, float tolerance);
     int historyCanSelectiveUndo(int step);
-    int historySelectiveUndo(int step);
+    int historyStepLayer(int step);   // calque que le retrait de l’étape modifierait, 0 si aucun
+    int historySelectiveUndo(int step, float keep = 0.f);
+    int historySelectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH);
 
     // --- Animation image par image (v2.6) ---
     struct AnimationOptions {

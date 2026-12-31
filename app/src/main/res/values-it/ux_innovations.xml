@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Specchio da studio</string>
     <string name="innov_mirror_bw">B/N percettivo</string>
     <string name="innov_mirror_flip">Ribalta rapido</string>
+    <string name="innov_mirror_negative">Negativo</string>
     <string name="innov_mirror_grid_none">Nessuna griglia proporzioni</string>
     <string name="innov_mirror_grid_thirds">Regola dei terzi</string>
     <string name="innov_mirror_grid_golden">Sezione aurea</string>

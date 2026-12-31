@@ -870,12 +870,13 @@ class IosEngineBridge(
         grid: Int,
         gridSpacing: Float,
         gridColorArgb: Int,
+        negative: Boolean,
     ): Int = withEngine {
         es_set_present_options(
             it,
             paperArgb.toUInt(),
             paperGrain,
-            if (grayscale) 1 else 0,
+            PresentFlags.of(grayscale, negative),
             grid,
             gridSpacing,
             gridColorArgb.toUInt(),

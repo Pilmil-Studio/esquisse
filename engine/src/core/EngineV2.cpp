@@ -4527,7 +4527,25 @@ int Engine::historyCanSelectiveUndo(int step) {
     return historyPreview_->canSelectiveUndo(step);
 }
 
-int Engine::historySelectiveUndo(int step) {
+int Engine::historyStepLayer(int step) {
+    if (!docOpen_ || !tileStore_) return 0;
+    if (!historyPreview_) historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    return historyPreview_->stepLayer(step);
+}
+
+int Engine::historySelectivePreview(int step, float keep, int maxSide, std::uint8_t* out, int* outW, int* outH) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (maxSide <= 0 || out == nullptr || outW == nullptr || outH == nullptr) return ES_ERR_ARGUMENT;
+    flushAndCollectReadbacks();
+    if (!historyPreview_) {
+        historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
+    }
+    return historyPreview_->selectivePreview(step, keep, maxSide, out, outW, outH);
+}
+
+int Engine::historySelectiveUndo(int step, float keep) {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -4535,7 +4553,7 @@ int Engine::historySelectiveUndo(int step) {
     if (!historyPreview_) {
         historyPreview_ = std::make_unique<HistoryPreviewCache>(*this);
     }
-    return historyPreview_->selectiveUndo(step);
+    return historyPreview_->selectiveUndo(step, keep);
 }
 
 int Engine::commitForkLayer(ForkLayerRecord& rec) {

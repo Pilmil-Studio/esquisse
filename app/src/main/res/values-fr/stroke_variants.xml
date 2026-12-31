@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Opacité gardée</string>
+    <string name="stroke_keep_none">Aucune</string>
+    <string name="stroke_remove">Retirer</string>
+    <string name="stroke_fade">Atténuer</string>
+    <string name="stroke_alpha_locked">L’alpha de ce calque est verrouillé : sa transparence changerait.</string>
+    <string name="fb_step_faded_fmt">Trait de l’étape %1$d atténué</string>
+    <string name="variant_name_title">Nouvelle variante</string>
+    <string name="variant_name_label">Nom</string>
+    <string name="variant_name_create">Créer</string>
+    <string name="variants_compare_explain">Comparer superpose l’autre version en transparence, à l’écran seulement. Rien n’est modifié.</string>
+    <string name="variants_size_total_fmt">Toutes les versions : %1$s</string>
+</resources>

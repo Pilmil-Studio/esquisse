@@ -3964,7 +3964,7 @@ int Engine::setSimSpeed(float minDpPerMs, float rangeDpPerMs) {
 }
 
 int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool grayscale,
-                              int grid, float gridSpacing, std::uint32_t gridColor) {
+                              int grid, float gridSpacing, std::uint32_t gridColor, bool negative) {
     if (!std::isfinite(paperGrain) || paperGrain < 0.0f || paperGrain > 1.0f) {
         return ES_ERR_ARGUMENT;
     }
@@ -3982,6 +3982,7 @@ int Engine::setPresentOptions(std::uint32_t paperColor, float paperGrain, bool g
         presentOptions_.gridSpacing = gridSpacing;
     }
     presentOptions_.gridColor = gridColor;
+    presentOptions_.negative = negative;
     syncGridSnapToInput();
     if (backendReady()) {
         backend_->setPresentOptions(presentOptions_);

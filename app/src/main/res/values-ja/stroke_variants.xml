@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">残す不透明度</string>
+    <string name="stroke_keep_none">なし</string>
+    <string name="stroke_remove">削除</string>
+    <string name="stroke_fade">薄くする</string>
+    <string name="stroke_alpha_locked">このレイヤーはアルファがロックされています。透明部分が変わります。</string>
+    <string name="fb_step_faded_fmt">ステップ %1$d の線を薄くしました</string>
+    <string name="variant_name_title">新しいバリエーション</string>
+    <string name="variant_name_label">名前</string>
+    <string name="variant_name_create">作成</string>
+    <string name="variants_compare_explain">比較は、もう一方の版を画面上だけで半透明に重ねます。何も変更されません。</string>
+    <string name="variants_size_total_fmt">すべての版：%1$s</string>
+</resources>

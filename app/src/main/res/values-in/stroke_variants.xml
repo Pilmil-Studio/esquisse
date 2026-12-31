@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Opasitas dipertahankan</string>
+    <string name="stroke_keep_none">Tidak ada</string>
+    <string name="stroke_remove">Hapus</string>
+    <string name="stroke_fade">Pudarkan</string>
+    <string name="stroke_alpha_locked">Alfa lapisan ini terkunci: transparansinya akan berubah.</string>
+    <string name="fb_step_faded_fmt">Goresan dari langkah %1$d dipudarkan</string>
+    <string name="variant_name_title">Varian baru</string>
+    <string name="variant_name_label">Nama</string>
+    <string name="variant_name_create">Buat</string>
+    <string name="variants_compare_explain">Bandingkan menumpangkan versi lain secara transparan, hanya di layar. Tidak ada yang diubah.</string>
+    <string name="variants_size_total_fmt">Semua versi: %1$s</string>
+</resources>

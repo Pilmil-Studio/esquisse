@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Behouden dekking</string>
+    <string name="stroke_keep_none">Geen</string>
+    <string name="stroke_remove">Verwijderen</string>
+    <string name="stroke_fade">Vervagen</string>
+    <string name="stroke_alpha_locked">De alfa van deze laag is vergrendeld: de transparantie zou veranderen.</string>
+    <string name="fb_step_faded_fmt">Streek van stap %1$d vervaagd</string>
+    <string name="variant_name_title">Nieuwe variant</string>
+    <string name="variant_name_label">Naam</string>
+    <string name="variant_name_create">Maken</string>
+    <string name="variants_compare_explain">Vergelijken legt de andere versie doorzichtig over deze, alleen op het scherm. Er verandert niets.</string>
+    <string name="variants_size_total_fmt">Alle versies: %1$s</string>
+</resources>

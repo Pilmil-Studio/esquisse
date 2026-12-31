@@ -550,11 +550,12 @@ int es_stroke_shape_state(es_engine* e) {
     return (e != nullptr && e->impl) ? e->impl->strokeShapeState() : 0;
 }
 
-int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
+int es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int display_flags,
                            int grid, float grid_spacing, uint32_t grid_color) {
     return guardCall(e, [=](esquisse::Engine& eng) {
-        return eng.setPresentOptions(paper_color, paper_grain, grayscale != 0,
-                                     grid, grid_spacing, grid_color);
+        return eng.setPresentOptions(paper_color, paper_grain, (display_flags & ES_PRESENT_GRAYSCALE) != 0,
+                                     grid, grid_spacing, grid_color,
+                                     (display_flags & ES_PRESENT_NEGATIVE) != 0);
     });
 }
 
@@ -720,6 +721,21 @@ int es_history_can_selective_undo(es_engine* e, int step) {
 int es_history_selective_undo(es_engine* e, int step) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.historySelectiveUndo(step);
+    });
+}
+
+int es_history_step_layer(es_engine* e, int step) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historyStepLayer(step); });
+}
+
+int es_history_selective_fade(es_engine* e, int step, float keep) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historySelectiveUndo(step, keep); });
+}
+
+int es_history_selective_preview(es_engine* e, int step, float keep, int max_side, uint8_t* out, int* out_w,
+                                 int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.historySelectivePreview(step, keep, max_side, out, out_w, out_h);
     });
 }
 
