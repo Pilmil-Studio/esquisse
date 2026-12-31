@@ -36,3 +36,7 @@ cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build bu
 ```
 
 Documentation: [architecture](docs/architecture.md), [design notes](docs/conception.md), [roadmap](ROADMAP.md).
+
+## Guides
+
+[Mode d’emploi](https://esquisse.pilmil.org/guides.html) · [User guides](https://esquisse.pilmil.org/en/guides.html)
