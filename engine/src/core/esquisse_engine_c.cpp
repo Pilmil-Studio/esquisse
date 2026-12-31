@@ -459,6 +459,18 @@ int es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count
     });
 }
 
+int es_set_symmetry_organic(es_engine* e, float amount) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSymmetryOrganic(amount);
+    });
+}
+
+int es_set_fill_under(es_engine* e, int px) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setFillUnder(px);
+    });
+}
+
 int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setInputOptions(string_pull_dp, quickshape != 0);

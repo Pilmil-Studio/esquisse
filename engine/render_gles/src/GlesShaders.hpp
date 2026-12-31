@@ -188,6 +188,42 @@ vec4 cloneAt(vec2 pixelCentre) {
 }
 )";
 
+// Gomme « mie de pain » (cf. pixel_math::grainLift) : part retirée pour une opacité de gommage a au pixel de toile c.
+inline constexpr const char* kGlslGrainLift = R"(
+uniform sampler2D uPaperTex;
+
+float grainLift(float a, vec2 c) {
+    float g = texelFetch(uPaperTex, ivec2(floor(c)) & 255, 0).r;
+    float over = max(0.0, g - clamp(1.0 - a * 1.15, 0.0, 1.0) + 0.15);
+    float peaks = over * (0.5 + a) * clamp(over / 0.15, 0.0, 1.0);
+    return clamp(max(0.2 * a * g, peaks) * min(1.0, a * 10.0), 0.0, 1.0);
+}
+)";
+
+// Mélange pigmentaire spectral (cf. pixel_math::spectralMix), sRGB 0..1.
+inline constexpr const char* kGlslSpectral = R"(
+vec3 spectralLin(vec3 x) {
+    return mix(x / 12.92, pow((x + 0.055) / 1.055, vec3(2.4)), vec3(greaterThan(x, vec3(0.04045))));
+}
+vec4 spectralUp(vec3 c) {
+    return vec4(c.b, 0.6 * c.g + 0.4 * c.b, 0.6 * c.g + 0.4 * c.r, c.r);
+}
+vec3 spectralDown(vec4 s) {
+    return vec3(s.w, 0.5 * (s.y - 0.4 * s.x) / 0.6 + 0.5 * (s.z - 0.4 * s.w) / 0.6, s.x);
+}
+vec3 spectralMix(vec3 a, vec3 b, float t) {
+    vec3 la = spectralLin(clamp(a, 0.0, 1.0));
+    vec3 lb = spectralLin(clamp(b, 0.0, 1.0));
+    vec4 sa = clamp(spectralUp(la), 0.02, 1.0);
+    vec4 sb = clamp(spectralUp(lb), 0.02, 1.0);
+    vec4 ks = mix((1.0 - sa) * (1.0 - sa) / (2.0 * sa), (1.0 - sb) * (1.0 - sb) / (2.0 * sb), t);
+    vec4 sm = 1.0 / (1.0 + ks + sqrt(ks * ks + 2.0 * ks));
+    vec3 km = spectralDown(sm) + (1.0 - t) * (la - spectralDown(sa)) + t * (lb - spectralDown(sb));
+    vec3 v = clamp(0.3 * mix(la, lb, t) + 0.7 * km, 0.0, 1.0);
+    return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, vec3(greaterThan(v, vec3(0.0031308))));
+}
+)";
+
 inline constexpr const char* kGlslApplyWet = R"(
 uniform vec3 uStrokeColor;
 uniform float uStrokeOpacity;
@@ -207,7 +243,7 @@ vec4 applyWetToActive(vec4 act, float w, vec2 c) {
         if (uStrokeAlphaLock != 0) {
             return act;
         }
-        return act * (1.0 - wa);
+        return act * (1.0 - (uStrokeErase == 2 ? grainLift(wa, c) : wa));
     }
     if (uStrokeSource == 2) {
         vec4 src = cloneAt(floor(c) + 0.5) * wa;
@@ -236,6 +272,10 @@ vec4 applyWetToActive(vec4 act, float w, vec2 c) {
         float snapE = 0.75 / (255.0 * act.a);
         vec3 dstRaw = clamp(act.rgb / act.a, 0.0, 1.0);
         vec3 dstSrgb = mix(dstRaw, strokeCol, vec3(lessThanEqual(abs(dstRaw - strokeCol), vec3(snapE))));
+        if (uStrokePigment == 2) {
+            float alpha = (uStrokeAlphaLock != 0) ? act.a : (act.a + wa * (1.0 - act.a));
+            return vec4(spectralMix(dstSrgb, strokeCol, wa) * alpha, alpha);
+        }
         vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 rs = clamp(pow(clamp(strokeCol, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
         vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -386,7 +426,7 @@ uniform int uClone;            // 1 : le trait reprend les pixels de la source d
 in vec2 vUv;
 
 out vec4 fragColor;
-)", kGlslCloneFetch, R"(
+)", kGlslCloneFetch, kGlslGrainLift, R"(
 void main() {
     float w = texture(uWetTex, vUv).r;
     if (uHasSel != 0) {
@@ -397,7 +437,7 @@ void main() {
         discard;
     }
     if (uErase != 0) {
-        fragColor = vec4(0.0, 0.0, 0.0, a);
+        fragColor = vec4(0.0, 0.0, 0.0, uErase == 2 ? grainLift(a, gl_FragCoord.xy) : a);
     } else if (uClone != 0) {
         fragColor = cloneAt(gl_FragCoord.xy) * a;
     } else if (uHasWetCol != 0) {
@@ -423,11 +463,12 @@ uniform float uOpacity;
 uniform int uAlphaLock;
 uniform sampler2D uWetColTex;  // voir kCommitWetFrag
 uniform int uHasWetCol;
+uniform int uSpectral;
 
 in vec2 vUv;
 
 out vec4 fragColor;
-
+)", kGlslSpectral, R"(
 void main() {
     vec3 col = uColor;
     if (uHasWetCol != 0) {
@@ -454,6 +495,11 @@ void main() {
     float snapE = 0.75 / (255.0 * d.a);
     vec3 dstRaw = clamp(d.rgb / d.a, 0.0, 1.0);
     vec3 dstSrgb = mix(dstRaw, col, vec3(lessThanEqual(abs(dstRaw - col), vec3(snapE))));
+    if (uSpectral != 0) {
+        float alpha = (uAlphaLock != 0) ? d.a : (d.a + t * (1.0 - d.a));
+        fragColor = vec4(spectralMix(dstSrgb, col, t) * alpha, alpha);
+        return;
+    }
     vec3 rd = clamp(pow(dstSrgb, vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 rs = clamp(pow(clamp(col, 0.0, 1.0), vec3(2.2)), vec3(0.001), vec3(1.0));
     vec3 ksd = (1.0 - rd) * (1.0 - rd) / (2.0 * rd);
@@ -653,7 +699,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslApplyWet, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, R"(
 void main() {
     if (uStage == 3) {
         fragColor = vec4(0.0);
@@ -770,7 +816,6 @@ uniform sampler2D uWetTex;
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform sampler2D uAboveTex;
-uniform sampler2D uPaperTex;
 uniform sampler2D uClipBaseTex;
 uniform vec2 uCanvasSize;
 uniform vec3 uPaperColor;
@@ -814,7 +859,7 @@ float wetAt(vec2 uv) {
     return w;
 }
 
-)", kGlslCloneFetch, kGlslApplyWet, kGlslBlend, R"(
+)", kGlslCloneFetch, kGlslGrainLift, kGlslSpectral, kGlslApplyWet, kGlslBlend, R"(
 vec4 liftFetch(ivec2 p) {
     if (p.x < 0 || p.y < 0 || p.x >= int(uLiftTexSize.x) || p.y >= int(uLiftTexSize.y)) {
         return vec4(0.0);
@@ -1039,7 +1084,7 @@ uniform float uHardness;
 uniform float uOpacity;
 uniform int uClone;            // 1 : couleur prise dans la source du clonage
 uniform float uGrainStrength;
-uniform sampler2D uPaperTex;
+uniform float uGrainLift;      // < 0 : non ; sinon gomme « mie de pain », opacité du calque (uOpacity = celle du trait)
 uniform sampler2D uSelTex;     // couverture de sélection R8, pleine toile (peindre dans la sélection)
 uniform int uHasSel;
 uniform sampler2D uClipBaseTex;
@@ -1058,7 +1103,7 @@ in vec3 vFrame;
 
 out vec4 fragColor;
 
-)", kGlslDabCoverage, kGlslDabDynamics, kGlslCloneFetch, R"(
+)", kGlslGrainLift, kGlslDabCoverage, kGlslDabDynamics, kGlslCloneFetch, R"(
 void main() {
     if (vCanvasPos.x < 0.0 || vCanvasPos.y < 0.0 || vCanvasPos.x >= uCanvasSize.x || vCanvasPos.y >= uCanvasSize.y) {
         discard;
@@ -1084,6 +1129,9 @@ void main() {
     }
     float c = clamp(cov * vFlow, 0.0, 1.0);
     float a = clamp(c * uOpacity, 0.0, 1.0);
+    if (uGrainLift >= 0.0) {
+        a = grainLift(a, vCanvasPos) * uGrainLift;
+    }
     if (a <= 0.0) {
         discard;
     }

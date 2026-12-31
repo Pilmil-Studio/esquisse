@@ -84,6 +84,8 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    - v3 uniquement : bloc « sélection » (voir 7) : la sélection active ; le remplissage est multiplié par sa couverture.
  *      Écrite seulement si une sélection existe : sans sélection la charge utile reste en v2, octet pour octet.
  *
+ *    - v5 : v2 + under_px:u8 (1..8) + bloc sélection (toujours présent) + target:u8 ; écrite seulement si under_px > 0.
+ *
  * 6. IMPORT (14 + path_len octets) :
  *    - version:u8 (= 2)
  *    - layer_id:u32, insert_index:i32 (u32), mode:u8, path_len:u32, utf8[path_len]
@@ -128,8 +130,25 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    rétablissement : la marque doit suffire à refaire l'étape). Sans marque, un SetProps n'est pas une étape (anciens journaux). Annuler ou rétablir un réglage
  *    n'écrit jamais UNDO / REDO, seulement un SetProps et sa marque : la pile d'un ancien lecteur, qui ne connaît pas
  *    ces étapes, reste alignée.
+ * 11. STROKE_BEGIN v11, réglages facultatifs (écrite seulement si l'un d'eux sert ; la version 10 est réservée) :
+ *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
+ *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
+ *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
+ *    - bit 5 : n:u16 (1..256), n × (tx:u16, ty:u16, humidité:u8) — mélange humide évolutif (évolution 22)
+ *    - bit 4 : dryAccumulation (aucune donnée)
+ *    - bit 3 : spectralMix (aucune donnée : mélange pigmentaire spectral à la fusion)
+ *    - bit 2 : grainLift (aucune donnée : gomme « mie de pain » grainée à la fusion)
+ *    - bit 1 : symmetryOrganic:f32 (symétrie organique, ]0, 1] ; graine = celle du trait)
  */
 
+
+// Tuile encore humide du calque au départ d'un trait à mélange évolutif (humidité effective sur 255).
+struct WetSpot {
+    std::uint16_t tx = 0;
+    std::uint16_t ty = 0;
+    std::uint8_t wetness = 0;
+};
+inline constexpr std::size_t kMaxWetSpots = 256;
 
 struct StrokeBeginPayload {
     std::uint32_t layerId = 0;
@@ -142,6 +161,7 @@ struct StrokeBeginPayload {
     float symmetryCx = 0.0f;
     float symmetryCy = 0.0f;
     std::int32_t symmetryRadialCount = 0;
+    float symmetryOrganic = 0.0f; // v11 : variation des branches reflétées (0..1)
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
     bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)
@@ -151,6 +171,7 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    std::vector<WetSpot> wetMap; // v11 : non vide = le mélange évolue le long du geste
     float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
     bool vectorCut = false;            // gomme sur calque vectoriel : couper au lieu de supprimer les chemins
@@ -232,6 +253,7 @@ struct FillPayload {
     bool referenceAll = false;
     SelectionDesc selection{};  // v3 : sélection active pendant le remplissage (whole = pas de sélection : charge utile v2)
     bool targetMask = false;    // v4 : remplissage du masque du nœud layerId
+    std::uint8_t underPx = 0;   // v5 : débordement glissé sous le trait (destination-over), 0 = aucun
 };
 
 struct ImportPayload {

@@ -414,11 +414,12 @@ void CpuRenderBackend::clearWet(const CanvasRect& r) {
     }
 }
 
-void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb) const noexcept {
+void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16,
+                                       const std::uint32_t* argb) const noexcept {
     if (wetU16 == 0) {
         return;
     }
-    if (!style_.erase && style_.pigment) {
+    if (!style_.erase && (style_.pigment || style_.spectral)) {
         const float wetNorm = static_cast<float>(wetU16) / 65535.0f;
         const float t = wetNorm * std::clamp(style_.opacity, 0.0f, 1.0f);
         if (t <= 0.0f) {
@@ -428,7 +429,7 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
         std::uint8_t sg = 0;
         std::uint8_t sb = 0;
         unpackColorRgb(argb != nullptr ? *argb : style_.rgba, sr, sg, sb);
-        pixel_math::blendPigment(rgba, sr, sg, sb, t, style_.alphaLock);
+        (style_.spectral ? pixel_math::blendSpectral : pixel_math::blendPigment)(rgba, sr, sg, sb, t, style_.alphaLock);
         return;
     }
     const std::uint8_t wetValue = pixel_math::wetToByte(wetU16);
@@ -443,7 +444,13 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
     if (style_.erase) {
         // Gomme verrouillée en alpha : sans effet sur l'alpha (ni sur le RVB prémultiplié).
         if (!style_.alphaLock) {
-            pixel_math::blendErase(rgba, a);
+            if (style_.grainLift && !paperGrain_.empty()) {
+                const auto g = paperGrain_[static_cast<std::size_t>(y & 255) * 256u + static_cast<std::size_t>(x & 255)];
+                pixel_math::blendErase(rgba, pixel_math::floatToByte(pixel_math::grainLift(
+                    static_cast<float>(g) / 255.0f, static_cast<float>(a) / 255.0f)));
+            } else {
+                pixel_math::blendErase(rgba, a);
+            }
         }
         return;
     }
@@ -474,10 +481,10 @@ void CpuRenderBackend::applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std:
                                                     static_cast<std::size_t>(x)) * 3u;
         const std::uint32_t argb = 0xFF000000u | (static_cast<std::uint32_t>(rgb[0]) << 16) |
                                    (static_cast<std::uint32_t>(rgb[1]) << 8) | rgb[2];
-        applyWetToPixel(rgba, wetU16, &argb);
+        applyWetToPixel(rgba, x, y, wetU16, &argb);
         return;
     }
-    applyWetToPixel(rgba, wetU16);
+    applyWetToPixel(rgba, x, y, wetU16);
 }
 
 void CpuRenderBackend::setSelectionActive(bool active) {
@@ -1215,7 +1222,14 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
                 const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
                 cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
             }
-            const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            if (style_.erase && style_.grainLift && !paperGrain_.empty()) {   // comme à la fusion
+                const auto g = paperGrain_[static_cast<std::size_t>(iy & 255) * 256u + static_cast<std::size_t>(ix & 255)];
+                const auto removed = pixel_math::mul255(cFlow, pixel_math::floatToByte(style_.opacity));
+                a = pixel_math::mul255(pixel_math::floatToByte(pixel_math::grainLift(
+                                           static_cast<float>(g) / 255.0f, static_cast<float>(removed) / 255.0f)),
+                                       activeOpacity_);
+            }
             if (a == 0) {
                 continue;
             }

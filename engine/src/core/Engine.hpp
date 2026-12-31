@@ -130,6 +130,8 @@ public:
 
     // --- Options de trait et d'affichage ---
     int setSymmetry(int mode, float cx, float cy, int radialCount);
+    int setSymmetryOrganic(float amount);
+    int setFillUnder(int px) noexcept;
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
     int setSimSpeed(float minDpPerMs, float rangeDpPerMs);
@@ -533,6 +535,8 @@ private:
         float cx = 0.0f;
         float cy = 0.0f;
         int radialCount = 0;
+        float organic = 0.0f;      // variation des branches reflétées (0 = copies exactes)
+        std::uint64_t seed = 0;    // graine du trait : mêmes variations en direct, en prédiction et au rejeu
     };
 
     // --- Helpers internes ---
@@ -733,6 +737,7 @@ private:
     void restoreActiveTilesInRect(const CanvasRect& r);
 
     static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
+    static SymmetryOptions symmetryOf(const StrokeBeginPayload& stroke) noexcept;
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
@@ -784,7 +789,8 @@ private:
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false,
+                    int underPx = 0);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
                            std::uint64_t flatIndexSeq = 0);
@@ -1019,6 +1025,14 @@ private:
     void evictOldestWetTileIfNeeded();
     void importWetTileEntries(const std::vector<WetTileEntry>& tiles);
     bool strokeDepositsMoisture_ = false;
+    float strokeWetPickup_ = 0.0f;
+    int fillUnderPx_ = 0;
+    std::vector<WetSpot> strokeWetMap_;   // non vide : mélange évolutif (specs/evolutions/22)
+    std::vector<WetSpot> wetSpotsOf(int layerId, double timestampMs) const;
+    // Copies des tampons dont le flow porte la part de mélange locale : à passer à stampDirect avec une force de 1.
+    std::vector<Dab> evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
+                                     const BrushParams& params, float pickup, int tileableMode) const;
+    void stampEvolvingMix(const std::vector<Dab>& mixed, int branches, const StrokeStyle& style);
     RawSample strokeFirstRaw_{};
     float strokeWetSampleX_ = 0.0f;
     float strokeWetSampleY_ = 0.0f;

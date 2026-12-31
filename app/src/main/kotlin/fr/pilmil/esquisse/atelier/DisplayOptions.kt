@@ -17,6 +17,8 @@ data class DisplayOptions(
     val mirror: Boolean = false,
     /** Les traits s'alignent sur la grille affichée ; sans effet tant qu'aucune grille n'est choisie. */
     val gridSnap: Boolean = false,
+    /** Symétrie organique (0 = copies exactes). */
+    val organic: Float = 0f,
 ) {
     fun resolvedCenter(canvasW: Int, canvasH: Int): Pair<Float, Float> =
         (centerX ?: (canvasW / 2f)) to (centerY ?: (canvasH / 2f))
@@ -38,7 +40,7 @@ data class DisplayOptions(
 
     /** Sérialisation pour rememberSaveable : un nouveau champ s'ajoute à la fin et reste facultatif dans [fromList]. */
     fun toList(): List<Any?> =
-        listOf(symmetryMode, radialCount, centerX, centerY, gridType, gridSpacing, grayscale, mirror, gridSnap)
+        listOf(symmetryMode, radialCount, centerX, centerY, gridType, gridSpacing, grayscale, mirror, gridSnap, organic)
 
     companion object {
         const val DEFAULT_GRID_SPACING = 64f
@@ -59,6 +61,7 @@ data class DisplayOptions(
             grayscale = l[6] as Boolean,
             mirror = l[7] as Boolean,
             gridSnap = l.getOrNull(8) as? Boolean ?: false,
+            organic = l.getOrNull(9) as? Float ?: 0f,
         )
     }
 }

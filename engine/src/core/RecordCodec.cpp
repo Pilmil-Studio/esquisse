@@ -31,6 +31,7 @@ constexpr std::uint8_t kFillVersionSelection = 3;
 // Cible Masque (évolution 19) : écrite seulement pour le masque.
 constexpr std::uint8_t kStrokeBeginVersionMask = 7;
 constexpr std::uint8_t kFillVersionMask = 4;
+constexpr std::uint8_t kFillVersionUnder = 5;
 constexpr std::uint8_t kSelectionRecordVersionMask = 2;
 
 void appendSelection(std::vector<std::uint8_t>& buf, const SelectionDesc& sel);
@@ -49,12 +50,85 @@ bool isGroupOp(LayerOpKind op) noexcept {
 
 } // namespace
 
+namespace {
+
+// Réglages facultatifs de la version 11 : un masque, puis les données des seuls réglages utilisés, dans l'ordre des bits.
+constexpr std::uint32_t kStudioLiftTaper = 1u << 0;
+constexpr std::uint32_t kStudioOrganic = 1u << 1;
+constexpr std::uint32_t kStudioGrainLift = 1u << 2;
+constexpr std::uint32_t kStudioSpectral = 1u << 3;
+constexpr std::uint32_t kStudioDry = 1u << 4;
+constexpr std::uint32_t kStudioWet = 1u << 5;
+constexpr std::uint32_t kStudioKnown =
+    kStudioLiftTaper | kStudioOrganic | kStudioGrainLift | kStudioSpectral | kStudioDry | kStudioWet;
+
+std::uint32_t studioMask(const StrokeBeginPayload& in) {
+    std::uint32_t m = 0;
+    if (in.params.liftTaper > 0.0f) m |= kStudioLiftTaper;
+    if (in.symmetryOrganic > 0.0f) m |= kStudioOrganic;
+    if (in.params.grainLift) m |= kStudioGrainLift;
+    if (in.params.spectralMix) m |= kStudioSpectral;
+    if (in.params.dryAccumulation) m |= kStudioDry;
+    if (!in.wetMap.empty()) m |= kStudioWet;
+    return m;
+}
+
+void appendStudio(std::vector<std::uint8_t>& buf, const StrokeBeginPayload& in, std::uint32_t m) {
+    detail::appendU32Le(buf, m);
+    if ((m & kStudioLiftTaper) != 0u) detail::appendF32Le(buf, in.params.liftTaper);
+    if ((m & kStudioOrganic) != 0u) detail::appendF32Le(buf, in.symmetryOrganic);
+    if ((m & kStudioWet) != 0u) {
+        const std::size_t n = std::min(in.wetMap.size(), kMaxWetSpots);
+        const auto u16 = [&](std::uint16_t v) {
+            detail::appendU8(buf, static_cast<std::uint8_t>(v & 0xFFu));
+            detail::appendU8(buf, static_cast<std::uint8_t>(v >> 8));
+        };
+        u16(static_cast<std::uint16_t>(n));
+        for (std::size_t i = 0; i < n; ++i) {
+            u16(in.wetMap[i].tx);
+            u16(in.wetMap[i].ty);
+            detail::appendU8(buf, in.wetMap[i].wetness);
+        }
+    }
+}
+
+bool readStudio(detail::ByteCursor& cursor, StrokeBeginPayload& out) {
+    std::uint32_t m = 0;
+    if (!cursor.readU32Le(m) || m == 0u || (m & ~kStudioKnown) != 0u) return false;
+    const auto unit = [&](float& v) { return cursor.readF32Le(v) && v > 0.0f && v <= 1.0f; };
+    if ((m & kStudioLiftTaper) != 0u && !unit(out.params.liftTaper)) return false;
+    if ((m & kStudioOrganic) != 0u && !unit(out.symmetryOrganic)) return false;
+    out.params.grainLift = (m & kStudioGrainLift) != 0u;
+    out.params.spectralMix = (m & kStudioSpectral) != 0u;
+    out.params.dryAccumulation = (m & kStudioDry) != 0u;
+    if ((m & kStudioWet) != 0u) {
+        const auto u16 = [&](std::uint16_t& v) {
+            std::uint8_t lo = 0, hi = 0;
+            if (!cursor.readU8(lo) || !cursor.readU8(hi)) return false;
+            v = static_cast<std::uint16_t>(lo | (hi << 8));
+            return true;
+        };
+        std::uint16_t n = 0;
+        if (!u16(n) || n == 0 || n > kMaxWetSpots) return false;
+        out.wetMap.resize(n);
+        for (WetSpot& s : out.wetMap) {
+            if (!u16(s.tx) || !u16(s.ty) || !cursor.readU8(s.wetness)) return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
 std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(192);
     const bool withInput = in.inputSourceFlags != 0u;
-    const bool fullTail = withInput || in.vectorCut;
+    // Un calque vectoriel neutralise les réglages facultatifs : une coupe (v10) n'en porte jamais.
+    const std::uint32_t studio = in.vectorCut ? 0u : studioMask(in);
+    const bool fullTail = withInput || in.vectorCut || studio != 0u;
     detail::appendU8(buf, in.vectorCut            ? kStrokeBeginVersionVectorCut
+                          : studio != 0u          ? kStrokeBeginVersionStudio
                           : withInput             ? kStrokeBeginVersionInput
                           : in.targetMask        ? kStrokeBeginVersionMask
                           : in.selection.whole   ? kStrokeBeginVersion
@@ -90,6 +164,9 @@ std::vector<std::uint8_t> encodeStrokeBegin(const StrokeBeginPayload& in) {
     detail::appendF32Le(buf, in.params.tiltResponse);
     if (fullTail) {
         detail::appendU8(buf, in.inputSourceFlags);
+    }
+    if (studio != 0u) {
+        appendStudio(buf, in, studio);
     }
     if (in.targetMask || fullTail) {
         appendSelection(buf, in.selection);
@@ -175,7 +252,8 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
                                                                    version == kStrokeBeginVersionSelection ||
                                                                    version == kStrokeBeginVersionMask ||
                                                                    version == kStrokeBeginVersionInput ||
-                                                                   version == kStrokeBeginVersionVectorCut)) {
+                                                                   version == kStrokeBeginVersionVectorCut ||
+                                                                   version == kStrokeBeginVersionStudio)) {
         return false;
     }
 
@@ -246,6 +324,9 @@ bool decodeStrokeBegin(const std::vector<std::uint8_t>& buf, StrokeBeginPayload&
     }
     parsed.vectorCut = version == kStrokeBeginVersionVectorCut;
     if (strokeBeginHasInputFlags(version) && !cursor.readU8(parsed.inputSourceFlags)) {
+        return false;
+    }
+    if (version == kStrokeBeginVersionStudio && !readStudio(cursor, parsed)) {
         return false;
     }
     if (version >= kStrokeBeginVersionSelection) {
@@ -829,7 +910,8 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
 std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     std::vector<std::uint8_t> buf;
     buf.reserve(26);
-    detail::appendU8(buf, in.targetMask        ? kFillVersionMask
+    detail::appendU8(buf, in.underPx != 0      ? kFillVersionUnder
+                          : in.targetMask      ? kFillVersionMask
                           : in.selection.whole ? kRecordPayloadVersion
                                                : kFillVersionSelection);
     detail::appendU32Le(buf, in.layerId);
@@ -839,7 +921,11 @@ std::vector<std::uint8_t> encodeFill(const FillPayload& in) {
     detail::appendF32Le(buf, in.tolerance);
     detail::appendU32Le(buf, static_cast<std::uint32_t>(in.gapPx));
     detail::appendU8(buf, in.referenceAll ? 1u : 0u);
-    if (in.targetMask) {
+    if (in.underPx != 0) {
+        detail::appendU8(buf, in.underPx);
+        appendSelection(buf, in.selection);
+        detail::appendU8(buf, in.targetMask ? 1u : 0u);
+    } else if (in.targetMask) {
         appendSelection(buf, in.selection);
         detail::appendU8(buf, 1u);
     } else if (!in.selection.whole) {
@@ -852,7 +938,8 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
     detail::ByteCursor cursor(buf.data(), buf.size());
     std::uint8_t version = 0;
     if (!cursor.readU8(version) ||
-        !(isSupportedVersion(version) || version == kFillVersionSelection || version == kFillVersionMask)) {
+        !(isSupportedVersion(version) || version == kFillVersionSelection || version == kFillVersionMask ||
+          version == kFillVersionUnder)) {
         return false;
     }
 
@@ -868,10 +955,14 @@ bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out) {
         !cursor.readU8(refFlag)) {
         return false;
     }
+    if (version == kFillVersionUnder &&
+        (!cursor.readU8(parsed.underPx) || parsed.underPx < 1u || parsed.underPx > 8u)) {
+        return false;
+    }
     if (version >= kFillVersionSelection && !readSelection(cursor, parsed.selection)) {
         return false;
     }
-    if (version == kFillVersionMask) {
+    if (version >= kFillVersionMask) {
         std::uint8_t target = 0;
         if (!cursor.readU8(target) || target > 1u) {
             return false;

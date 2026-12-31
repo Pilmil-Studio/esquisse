@@ -196,6 +196,7 @@ class ConcurrenceScreenshotsTest {
             onExportCustomBrush = {},
             onDeleteCustomBrush = {},
             onImportCustomBrush = {},
+            onExportBrushPack = {},
             isAtelierMode = true,
             deviceClass = DeviceClass.POWERFUL,
             selectedExtendedBrushId = "atelier_graphite_6b",

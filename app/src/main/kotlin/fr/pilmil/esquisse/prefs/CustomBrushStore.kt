@@ -289,6 +289,10 @@ class CustomBrushStore(private val file: File) {
             if (d.dualGrain != n.dualGrain) out["doubleGrain"] = d.dualGrain
             if (d.dualGrainScale != n.dualGrainScale) out["doubleGrainEchelle"] = d.dualGrainScale
             if (d.pressureGamma != n.pressureGamma) out["gammaPression"] = d.pressureGamma
+            if (d.liftTaper != n.liftTaper) out["leveePointe"] = d.liftTaper
+            if (d.spectralMix) out["melangeSpectral"] = true
+            if (d.dryAccumulation) out["brosseSeche"] = true
+            if (d.wetEvolve) out["melangeEvolutif"] = true
             if (includeTip && d.bitmapTipId >= 0) out["pointeBitmap"] = d.bitmapTipId
             return out
         }
@@ -317,6 +321,7 @@ class CustomBrushStore(private val file: File) {
             val grainScale = readBoundedFloat(
                 map["doubleGrainEchelle"], BrushDynamics.DUAL_GRAIN_SCALE_MIN, BrushDynamics.DUAL_GRAIN_SCALE_MAX,
             ) ?: return null
+            val lift = readUnitFloat(map["leveePointe"]) ?: return null
             val dualShape = (map["doublePointe"] as? Number)?.toInt()?.takeIf { it in 0..3 }
             val tip = (map["pointeBitmap"] as? Number)?.toInt()?.takeIf { it >= 0 }
             val n = BrushDynamics.NEUTRAL
@@ -338,6 +343,10 @@ class CustomBrushStore(private val file: File) {
                 speedColor = speedColor,
                 dualGrain = dualGrain.value ?: n.dualGrain,
                 dualGrainScale = grainScale.value ?: n.dualGrainScale,
+                liftTaper = lift.value ?: n.liftTaper,
+                spectralMix = map["melangeSpectral"] == true,
+                dryAccumulation = map["brosseSeche"] == true,
+                wetEvolve = map["melangeEvolutif"] == true,
             )
         }
 

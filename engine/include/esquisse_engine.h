@@ -159,6 +159,11 @@ typedef struct {
     float speed_color[3];       /* -1..1, geste rapide */
     float dual_grain;           /* 0..1, grain dans la seconde pointe */
     float dual_grain_scale;     /* > 0, taille de ce grain */
+    /* Réglages suivants : lus seulement si struct_size les couvre tous. Zéro = inactif. */
+    float lift_taper;           /* 0..1, finition de pointe à la levée */
+    int   spectral_mix;         /* 1 = mélange pigmentaire spectral à la fusion */
+    int   dry_accumulation;     /* 1 = brosse sèche : les passages s'accumulent sur le grain */
+    int   wet_evolve;           /* 1 = le mélange humide se charge et se vide le long du geste (avec wet_pickup) */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */
@@ -233,6 +238,9 @@ int  es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* o
 
 /* --- Options de trait --------------------------------------------------------------------------- */
 int  es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count);  /* centre en px de toile */
+/* Symétrie organique : les branches reflétées varient un peu en largeur et en dépôt, selon la graine du trait.
+ * amount : 0 (copies exactes) .. 1. Sans effet sans symétrie ni sur un calque vectoriel. */
+int  es_set_symmetry_organic(es_engine* e, float amount);
 /* string_pull_dp : corde tirée (0 = désactivée) ; quickshape : redresser ligne/arc/ellipse après 450 ms d'appui */
 int  es_set_input_options(es_engine* e, float string_pull_dp, int quickshape);
 /* Mode ombrage : au doigt (sans inclinaison réelle), les échantillons reçoivent l'inclinaison virtuelle tilt_rad
@@ -257,6 +265,8 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
 int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gap_px);
 int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb);
+/* « Sous le trait » : les prochains es_fill débordent de px (0..8, 0 = non) sous le bord du trait, sans le repeindre. */
+int  es_set_fill_under(es_engine* e, int px);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);
 
 /* --- Import d'image ------------------------------------------------------------------------------ */

@@ -1203,9 +1203,9 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     EsqStroke s{};
     s.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
     s.opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
-    s.erase = style_.erase ? 1 : 0;
+    s.erase = style_.erase ? (style_.grainLift ? 2 : 1) : 0;
     s.alphaLock = style_.alphaLock ? 1 : 0;
-    s.pigment = style_.pigment ? 1 : 0;
+    s.pigment = style_.spectral ? 2 : (style_.pigment ? 1 : 0);
     return s;
 }
 
@@ -1638,7 +1638,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
         const int stepX = static_cast<int>(scratch.width);
         const int stepY = static_cast<int>(scratch.height);
-        const bool pigment = !style_.erase && style_.pigment && !useClone;
+        const bool pigment = !style_.erase && (style_.pigment || style_.spectral) && !useClone;
 
         for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
             const int subH = std::min(stepY, clipped.y1 - y0);
@@ -1666,6 +1666,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
                 [enc setTexture:(useJitter ? wetCol_ : dummy_) atIndex:4];
                 if (!pigment) {
                     [enc setTexture:((useClone && cloneTex_ != nil) ? cloneTex_ : dummy_) atIndex:5];
+                    [enc setTexture:paper_ atIndex:6];
                 }
                 [enc setBytes:&u length:sizeof(u) atIndex:0];
                 dispatch(enc, pigment ? commitPigmentPso_ : commitWetPso_, subW, subH);
@@ -2395,6 +2396,7 @@ void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, c
     const EsqLive live = liveUniforms();
     [enc setTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:7];
     [enc setTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:8];
+    [enc setTexture:paper_ atIndex:9];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
     [enc setBytes:&live length:sizeof(live) atIndex:1];
     dispatch(enc, finalBeginPso_, t.w, t.h);
@@ -3130,7 +3132,9 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
             du.canvasSize = vu.canvasSize;
             du.hardness = style_.hardness;
-            du.opacity = screenStrokeOpacity;
+            const bool lift = style_.erase && style_.grainLift;
+            du.opacity = lift ? std::clamp(style_.opacity, 0.0f, 1.0f) : screenStrokeOpacity;
+            du.grainLift = lift ? activeOpacity_ : -1.0f;
             du.grainStrength = std::max(0.0f, style_.grainStrength);
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;

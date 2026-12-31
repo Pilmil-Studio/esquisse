@@ -223,7 +223,7 @@ Pour chaque changement moteur, vérifier les anciens feuillets, l’annulation, 
 ### Mélange humide
 
 - [x] Le prototype reprend du pigment encore humide au début d’un nouveau trait, dans la zone de départ et sur le même calque. L’effet décroît en trois secondes. [PR #37](https://github.com/Pilmil-Studio/esquisse/pull/37)
-- [ ] Faire évoluer le mélange pendant le geste. Borner l’état d’humidité par tuiles, décider comment le retrouver après réouverture et garantir la concordance entre direct, annulation, rejeu et timelapse. Vérifier avec deux pigments et plusieurs délais entre traits sur la tablette témoin. [Spécification des brosses](specs/evolutions/04-brosses.md)
+- [ ] Faire évoluer le mélange pendant le geste. Livré : réglage de brosse « Mélange évolutif », état par tuiles écrit dans le trait, concordance direct, annulation et rejeu testée hors ligne ([spec 22](specs/evolutions/22-melange-humide-evolutif.md), déc. 2026). Reste la vérification avec deux pigments et plusieurs délais sur la tablette témoin. [Spécification des brosses](specs/evolutions/04-brosses.md)
 
 ### Évolutions à arbitrer après le socle
 
@@ -281,28 +281,28 @@ Reste à valider pour atteindre le niveau pro en usage réel :
 
 Une case n'est cochée que si la fonction est utilisable dans l'appli. Les modules de `engine/src/innovations/` et `shared/.../innovations/` sont testés seuls ; seules la gomme d'intersection et l'aide à l'ombrage écrivent dans le journal (28 décembre 2026), aucune ne change `state.bin`.
 
-- [ ] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle `SpectralMix` testé ; reste à l'utiliser dans le mélange des brosses, avec mesure de la latence du trait.
+- [x] **1. Mélange pigmentaire spectral (Kubelka-Munk 4 bandes).** Modèle corrigé (une couleur mêlée à elle-même ne change plus) et proposé par brosse (« Mélange pigmentaire »), à la fusion, en CPU, GLES et Metal. La latence reste à mesurer sur tablette (déc. 2026).
 - [ ] **2. Journal vivant et historique non linéaire.** `JournalLivingOps` (changer ou retirer un trait par `seq`, références de branches) testé ; aucun accès depuis l'API C ni l'interface.
 - [ ] **3. Timelapse à cadrage fixe et *process-book*.** Process-book en PDF (étapes clés rejouées et palette) livré dans le panneau Atelier ; l'export de timelapse ne se sert pas encore de `WorkshopCamera::planFixedFrame`.
 - [x] **4. Guides inférés du geste.** (2026-12-28) Deux fuyantes tracées en surimpression (hors document) règlent un point de fuite des guides de perspective, depuis Atelier → Toile. L'inférence d'ellipse, fausse pour une ellipse inclinée et non utilisée, a été retirée. Essai au doigt et au stylet sur tablette à faire.
-- [ ] **5. Papier actif et gomme mie-de-pain.** `ActivePaper` testé ; reste à l'utiliser dans le rendu des brosses et de la gomme.
+- [x] **5. Papier actif et gomme mie-de-pain.** La gomme mie de pain applique à la fusion la courbe de `ActivePaper::kneadedErase` (rendue continue) sur le grain de la feuille, ancré à la toile : les sommets partent d’abord, les creux quand on appuie. Aucun second grain ; `ActivePaper::grainHeight` et `capillaryBleed` ne sont pas utilisés. Anciens dessins inchangés. Essai sur tablette à faire (déc. 2026).
 - [ ] **6. Rétroviseur d'atelier.** Noir et blanc, miroir, tiers et nombre d'or calés sur la feuille livrés dans le panneau Atelier ; reste l'affichage en négatif.
 - [x] **7. Menu radial.** Huit actions placées chacune dans la direction du geste qui la choisit, avec un appui comme équivalent (`BlindRadialOverlay`, panneau Atelier). Essai au doigt sur tablette à faire.
 - [x] **8. Palette de la toile et harmonies.** Couleurs dominantes de la toile suivies d'une harmonie Zorn, triade, complémentaire ou analogue (`InnovationsController`).
-- [ ] **9. Remplissage « sous le trait » tolérant les brèches.** `GapTolerantFloodFill` testé dans `:shared` ; l'outil Remplir ne s'en sert pas (il a sa propre tolérance aux brèches, `gap_px`).
-- [ ] **10. Brosses à accumulation sèche et grattage.** `DryAccumulation::applyPass` testé ; aucune brosse ne l'utilise.
+- [x] **9. Remplissage « sous le trait » tolérant les brèches.** La tolérance aux brèches existait (`gap_px`) et couvrait le liseré seulement quand elle était non nulle. Le choix « Sous le trait » glisse le remplissage de 2 px derrière le bord lissé du trait, sans le repeindre (`es_set_fill_under`, `FILL` v5). `GapTolerantFloodFill` (`:shared`) reste inutilisé (déc. 2026).
+- [x] **10. Brosses à accumulation sèche et grattage.** Réglage de brosse « Accumulation sèche » : le dépôt suit le temps passé sur place (`DryAccumulation::dwellFactor`) et le grain de la feuille ; les passages s’accumulent. Le grattage n’est pas ajouté : la gomme à grain en tient lieu. Essai sur tablette à faire (déc. 2026).
 - [ ] **11. Planches de bande dessinée et pré-contrôle d'impression.** Planche calée sur la feuille (cases numérotées dans le sens de lecture, occidental ou manga, fond perdu et gouttière en millimètres), enregistrée avec le feuillet ; reste la simulation papier.
 - [ ] **12. Relief d'empâtement 2,5D.** `ImpastoTile` et `ImpastoLighting` testés ; restent le stockage par calque, le rendu et la mesure de mémoire sur l'appareil à 2 Go.
 - [ ] **13. Atelier à deux hors ligne (`.esqpatch`).** Codec `ESQPTCH1` testé, non exposé. À résoudre avant tout raccordement : deux copies dessinées séparément réutilisent les mêmes numéros `seq` et la fusion écarte alors le travail distant.
 - [x] **14. Séances de croquis chronométrés.** Minuteur, une pose par image de la planche (cinq poses avec une seule image ou aucune) et planche contact des références en fin de séance (28 décembre 2026).
   - [ ] Essai d'une séance sur appareil.
-- [ ] **15. Symétrie organique.** `OrganicSymmetry::branchVariation` testé ; le tracé en symétrie ne s'en sert pas.
+- [x] **15. Symétrie organique.** Curseur dans le panneau des guides : les branches reflétées varient en largeur et en dépôt (`OrganicSymmetry`, graine du trait, identique en direct, en prédiction et au rejeu) ; la branche sous le doigt ne change pas. Sans effet sur un calque vectoriel (déc. 2026).
 - [ ] **16. Vignette de lisibilité en direct.** Vignette codée, désactivée par défaut : calculée par tranches après la levée du trait, différée tant que le GPU a des relectures en attente, abandonnée dès qu’on redessine. Restent à mesurer son effet sur le trait suivant et sa durée sur tablette.
 - [x] **17. Gomme d'intersection d'encrage.** Sur calque vectoriel : un appui efface la portion comprise entre les deux intersections voisines, courbes de Bézier découpées, annulable et rejouée. Essai au doigt sur tablette à faire.
 - [ ] **18. Mode mosaïque plein écran.** `WrapAroundPreview` testé, non affiché ; l'aperçu de motif raccordable existant est indépendant.
 - [x] **19. Règles parallèles et lignes de vitesse.** (2026-12-28) Deux guides aimantés de plus dans Atelier → Toile, branchés sur `RulerConstraints` : chaque trait suit sa parallèle, ou le rayon depuis un foyer déplaçable. Essai sur tablette à faire.
 - [x] **20. Aide à l'ombrage par direction de lumière.** Cadran de lumière et portée dans le panneau Atelier ; l'ombre portée de l'encrage est calculée tuile par tuile sur un nouveau calque en mode produit. Essai sur l'appareil à 2 Go à faire.
-- [ ] **21. Finition de pointe à la levée.** `LiftOffTaper::applyTailTaper` testé, non utilisé par le tracé ; l'effilement réglable des brosses est indépendant.
+- [x] **21. Finition de pointe à la levée.** Réglage de brosse « Pointe à la levée » : `LiftOffTaper` effile ce qui a été tracé dans les 80 dernières ms (6 rayons au plus) quand le trait est levé en mouvement ; journalisé (`STROKE_BEGIN` v11). Essai au doigt sur tablette à faire (déc. 2026).
 - [x] **22. Mini-planche multi-références.** Jusqu'à six images par feuillet dans la fenêtre de référence, affichées une par une ou en grille ; incluses dans la sauvegarde de carnet (28 décembre 2026).
   - [ ] Essai du choix d'images, de la grille et de la reprise d'un ancien feuillet sur appareil.
 

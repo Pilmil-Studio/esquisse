@@ -103,6 +103,7 @@ private:
                          std::vector<InternalDab>* outInternal,
                          std::vector<Dab>* outDabs) const;
     void updateAttack(const SampleView& samples, Attack& attack) const noexcept;
+    void applyLiftTaper(std::vector<InternalDab>& dabs) const;
     // Tampon du tout premier échantillon (point de pose).
     Dab firstDab(const BrushSample& s0, const Attack& attack, Rng& rng, float& tiltK) const noexcept;
 

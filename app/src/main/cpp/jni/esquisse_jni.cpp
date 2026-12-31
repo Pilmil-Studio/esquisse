@@ -828,6 +828,11 @@ ES_JNI(jint, nativeLayerThumbnail)(
     return ES_OK;
 }
 
+ES_JNI(jint, nativeSetSymmetryOrganic)(JNIEnv*, jobject, jlong handle, jfloat amount) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_symmetry_organic(e, amount) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSetSymmetry)(JNIEnv*, jobject, jlong handle, jint mode, jfloat cx, jfloat cy, jint count) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_set_symmetry(e, mode, cx, cy, count) : ES_ERR_ARGUMENT;
@@ -937,6 +942,11 @@ ES_JNI(jint, nativeReadCompositePatch)(
         return rc;
     }
     return copyOut(env, out, buf, size) ? ES_OK : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeSetFillUnder)(JNIEnv*, jobject, jlong handle, jint px) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_set_fill_under(e, px) : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeFill)(
@@ -1749,12 +1759,12 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     }
     float view[9];
     float of[6];
-    float df[25];
+    float df[26];
     jint oi[3];
-    jint di[3];
+    jint di[6];
     if (!readMatrix9(env, viewScreenToCanvas, view) || !readFloats(env, overrideFloats, of, 6) ||
-        !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 25) ||
-        !readInts(env, dynamicsInts, di, 3)) {
+        !readInts(env, overrideInts, oi, 3) || !readFloats(env, dynamicsFloats, df, 26) ||
+        !readInts(env, dynamicsInts, di, 6)) {
         return ES_ERR_ARGUMENT;
     }
     es_raw_sample first{};
@@ -1799,9 +1809,13 @@ ES_JNI(jint, nativeStrokeBeginDynamics)(
     }
     dyn.dual_grain = df[23];
     dyn.dual_grain_scale = df[24];
+    dyn.lift_taper = df[25];
     dyn.grain_anchor = di[0];
     dyn.dual_tip_shape = di[1];
     dyn.bitmap_tip_id = di[2];
+    dyn.spectral_mix = di[3];
+    dyn.dry_accumulation = di[4];
+    dyn.wet_evolve = di[5];
 
     return es_stroke_begin_dynamics(
         h->engine, brush, baseRadius, static_cast<uint32_t>(color), opacity,

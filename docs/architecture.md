@@ -168,6 +168,8 @@ Pour les brosses à couleur uniforme (crayon, feutre, encre, aquarelle simple, g
 
 Brosses à **mélange** (estompe, mélange de pigments, gouache qui tire la couleur) : tampons appliqués directement dans `active`, avec lecture du pixel existant par `EXT/ARM_shader_framebuffer_fetch` si disponible, sinon copie de la zone dans une tuile de travail avant chaque lot (FBO ping-pong). L'annulation provisoire recharge alors la zone depuis le magasin, qui contient encore l'état d'avant le trait.
 
+Fusion du masque humide, variantes facultatives (journalisées dans `STROKE_BEGIN` v11, sans coût quand elles sont inactives) : `StrokeStyle::spectral` mélange avec le dessous par `pixel_math::spectralMix` (CPU, GLES et Metal, même formule) ; `StrokeStyle::grainLift` fait passer l'opacité de gommage par `pixel_math::grainLift` sur le grain de la feuille au pixel de toile (les tampons n'appliquent alors aucun grain). Le mélange humide évolutif ne change pas le rendu : le moteur met la part de mélange locale dans le `flow` des tampons de l'estompe.
+
 ### 6.3 Fin du trait (`es_stroke_end`)
 1. **Effilement final** : la fin du trait n'est connue qu'au lever du doigt. Le moteur efface `wet` sur la zone du trait et **retamponne le trait complet** avec l'effilement de fin. Coût : un appel instancié de quelques milliers de tampons.
 2. Fusion de `wet` dans `active` (couleur, opacité, mode ; gomme = *destination-out*), sur la zone du trait.

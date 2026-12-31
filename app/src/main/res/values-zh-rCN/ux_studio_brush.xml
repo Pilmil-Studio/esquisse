@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_lift_taper">抬笔收尖</string>
+    <string name="sym_organic">有机对称</string>
+    <string name="sym_organic_fmt">有机：%1$d%%</string>
+    <string name="brush_spectral_mix">颜料混合</string>
+    <string name="brush_dry_build_up">干笔叠色</string>
+    <string name="brush_wet_evolve">渐变湿混</string>
+    <string name="fill_under_line">垫到线下</string>
+</resources>
