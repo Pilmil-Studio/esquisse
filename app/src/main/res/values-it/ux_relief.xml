@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Rilievo</string>
+    <string name="layer_relief_budget">Il rilievo è limitato a pochi livelli. Disattivalo prima su un altro livello.</string>
+</resources>

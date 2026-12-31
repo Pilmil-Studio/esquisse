@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Рельєф</string>
+    <string name="layer_relief_budget">Рельєф доступний лише для кількох шарів. Спершу вимкніть його на іншому шарі.</string>
+</resources>

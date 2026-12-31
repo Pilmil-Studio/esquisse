@@ -265,6 +265,12 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
 int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gap_px);
 int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb);
+/* Relief d'empâtement d'un calque de pixels (specs/evolutions/25-empatement.md). Désactivé par défaut. Activé,
+   chaque trait de brosse dépose de l'épaisseur (la gomme en retire), éclairée à l'écran et cuite dans les exports.
+   Désactiver garde les hauteurs. ES_ERR_MEMORY au-delà de 32 Mio de hauteurs en pire cas, ES_ERR_ARGUMENT si le
+   nœud n'est pas un calque de pixels. es_layer_get_relief : 1, 0 ou ES_ERR_*. */
+int  es_layer_set_relief(es_engine* e, int id, int enabled);
+int  es_layer_get_relief(es_engine* e, int id);
 /* « Sous le trait » : les prochains es_fill débordent de px (0..8, 0 = non) sous le bord du trait, sans le repeindre. */
 int  es_set_fill_under(es_engine* e, int px);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);

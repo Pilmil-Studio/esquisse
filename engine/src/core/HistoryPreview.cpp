@@ -1046,6 +1046,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             }
             switch (op.op) {
             case LayerOpKind::SetActive:
+            case LayerOpKind::SetRelief:  // éclairage : aucun pixel ne change
             case LayerOpKind::SetName:
             case LayerOpKind::Add:
             case LayerOpKind::Move:
@@ -1440,14 +1441,21 @@ int HistoryPreviewCache::canSelectiveUndo(int step) {
     std::size_t startIdx = 0;
     const std::uint32_t layerId = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    return layerId != 0 && planSelectiveReplay(step, layerId, plan) ? 1 : 0;
+    return layerId != 0 && !owner_.layerHasHeights(layerId) &&
+                   planSelectiveReplay(step, layerId, plan)
+               ? 1
+               : 0;
 }
 
 int HistoryPreviewCache::selectiveUndo(int step) {
     std::size_t startIdx = 0;
     const auto targetLayer = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    if (targetLayer == 0 || !planSelectiveReplay(step, targetLayer, plan)) return ES_ERR_STATE;
+    // Le correctif ne porte que les pixels : l'épaisseur du trait retiré resterait, relief affiché ou non.
+    if (targetLayer == 0 || owner_.layerHasHeights(targetLayer) ||
+        !planSelectiveReplay(step, targetLayer, plan)) {
+        return ES_ERR_STATE;
+    }
 
     int rc = ES_OK;
     if (!engine_) {

@@ -1335,6 +1335,7 @@ int Engine::exportSvg(const char* path, int flags) {
                         }
                         tileStore_->read(key, out);
                         applyLayerMask(key, out);
+                        if (node != nullptr) applyRelief(*node, tx, ty, out);
                     };
                     // Base groupe isolé : sa forme est le contenu composé du sous-arbre, comme à l'écran.
                     std::function<void(int, int, std::uint8_t*)> baseProjection = exportProjection(base);
