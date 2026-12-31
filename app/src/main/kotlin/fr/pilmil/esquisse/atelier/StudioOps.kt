@@ -371,9 +371,14 @@ class StudioOps(
         view.runOnEngine(redraw = true) { e ->
             val rc = op(e)
             if (rc < 0) {
+                // Agrandissement refusé : les hauteurs des calques en relief n'y tiendraient plus.
+                val relief = rc == EsquisseConstants.ES_ERR_MEMORY && e.nodes().any { it.relief }
                 view.post {
-                    if (rc == EsquisseConstants.ES_ERR_UNSUPPORTED) ctl.onWarning(str(R.string.canvas_op_blocked))
-                    else ctl.reportError(rc)
+                    when {
+                        rc == EsquisseConstants.ES_ERR_UNSUPPORTED -> ctl.onWarning(str(R.string.canvas_op_blocked))
+                        relief -> ctl.onWarning(str(R.string.layer_relief_budget))
+                        else -> ctl.reportError(rc)
+                    }
                 }
                 return@runOnEngine
             }

@@ -658,6 +658,7 @@ std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in) {
         break;
     case LayerOpKind::MaskRemove:
     case LayerOpKind::MaskEnable:
+    case LayerOpKind::SetRelief:
         detail::appendU8(buf, in.maskFlag ? 1u : 0u);
         break;
     case LayerOpKind::MaskInvert:
@@ -789,6 +790,13 @@ bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out) {
             !cursor.readU32Le(parsed.flatFrom) || !cursor.readU32Le(parsed.flatTo) ||
             cursor.remaining() != 0) return false;
         break;
+    case static_cast<std::uint8_t>(LayerOpKind::SetRelief): {
+        parsed.op = LayerOpKind::SetRelief;
+        std::uint8_t flag = 0;
+        if (!cursor.readU8(flag) || flag > 1u || cursor.remaining() != 0) return false;
+        parsed.maskFlag = flag != 0u;
+        break;
+    }
     case static_cast<std::uint8_t>(LayerOpKind::ShadePass): {
         parsed.op = LayerOpKind::ShadePass;
         std::uint32_t stepX = 0;

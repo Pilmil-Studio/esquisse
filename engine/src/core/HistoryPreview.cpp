@@ -1139,6 +1139,7 @@ void HistoryPreviewCache::rebuildStrokeIndex() {
             }
             switch (op.op) {
             case LayerOpKind::SetActive:
+            case LayerOpKind::SetRelief:  // éclairage : aucun pixel ne change
             case LayerOpKind::SetName:
             case LayerOpKind::Add:
             case LayerOpKind::Move:
@@ -1542,7 +1543,10 @@ int HistoryPreviewCache::canSelectiveUndo(int step) {
     std::size_t startIdx = 0;
     const std::uint32_t layerId = selectiveUndoTarget(step, startIdx);
     SelectiveReplay plan;
-    return layerId != 0 && planSelectiveReplay(step, layerId, 0.f, plan) ? 1 : 0;
+    return layerId != 0 && !owner_.layerHasHeights(layerId) &&
+                   planSelectiveReplay(step, layerId, 0.f, plan)
+               ? 1
+               : 0;
 }
 
 int HistoryPreviewCache::stepLayer(int step) {
@@ -1554,7 +1558,11 @@ int HistoryPreviewCache::prepareSelective(int step, float keep, std::uint32_t& l
     if (!std::isfinite(keep) || keep < 0.f || keep >= 1.f) return ES_ERR_ARGUMENT;
     std::size_t startIdx = 0;
     layerId = selectiveUndoTarget(step, startIdx);
-    if (layerId == 0 || !planSelectiveReplay(step, layerId, keep, plan)) return ES_ERR_STATE;
+    // Le correctif ne porte que les pixels : l'épaisseur du trait retiré resterait, relief affiché ou non.
+    if (layerId == 0 || owner_.layerHasHeights(layerId) ||
+        !planSelectiveReplay(step, layerId, keep, plan)) {
+        return ES_ERR_STATE;
+    }
     // Seul un trait a une opacité que le rejeu sait réduire.
     return keep > 0.f && records_[startIdx].type != RecordType::STROKE_BEGIN ? ES_ERR_UNSUPPORTED : ES_OK;
 }

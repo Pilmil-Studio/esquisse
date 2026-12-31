@@ -425,11 +425,38 @@ TEST(StateCompatTest, TextSpacingAndPropsHistoryUseSeparateCompatibleLayouts) {
     }
 }
 
+TEST(StateCompatTest, ReliefVersionKeepsTextSpacingAndPropsHistory) {
+    DocState state = loadFixtureState("doc_v3_masque");
+    LayerState& layer = state.layers.back();
+    layer.has_text = true;
+    layer.text.utf8_text = "Variante";
+    layer.text.font_id = "test.ttf";
+    layer.relief = true;
+    UndoEntryIndex step{};
+    step.has_props = true;
+    step.props.layerId = layer.id;
+    step.props.after.opacity = 0.5f;
+
+    for (const float spacing : {0.0f, 0.125f}) {
+        for (const bool props : {false, true}) {
+            layer.text.letter_spacing = spacing;
+            state.undo_history.clear();
+            if (props) state.undo_history.push_back(step);
+            const auto bytes = serializeDocState(state);
+            ASSERT_FALSE(bytes.empty());
+            EXPECT_EQ(bytes.front(), kDocStateVersionWithRelief);
+            DocState restored;
+            ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), restored), DocStatus::Ok);
+            EXPECT_EQ(restored, state);
+        }
+    }
+}
+
 TEST(StateCompatTest, VersionAboveTheSupportedOneIsRefusedWithoutPartialRead) {
     std::vector<std::uint8_t> bytes = readFile(fixtureDir("doc_v3_masque") + "/state.bin");
     ASSERT_GT(bytes.size(), 8u);
     // Version suivant la plus haute lue, avec un CRC valide : refusée comme version non gérée, et l'état de sortie reste intact.
-    bytes[0] = kDocStateVersionWithTextSpacingAndProps + 1;
+    bytes[0] = kDocStateVersionWithRelief + 1;
     detail::encodeU32Le(bytes.data() + bytes.size() - 4, crc32(bytes.data(), bytes.size() - 4));
     DocState out;
     out.seq = 424242;
