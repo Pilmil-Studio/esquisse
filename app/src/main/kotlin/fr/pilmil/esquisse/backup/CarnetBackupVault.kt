@@ -5,6 +5,8 @@ import fr.pilmil.core.platform.backup.BackupException
 import fr.pilmil.core.platform.backup.BackupVault
 import fr.pilmil.core.platform.backup.CorruptedBackupException
 import fr.pilmil.core.platform.backup.InvalidPassphraseException
+import fr.pilmil.esquisse.color.UserPalette
+import fr.pilmil.esquisse.color.UserPalettesStore
 import fr.pilmil.esquisse.library.CarnetEntry
 import fr.pilmil.esquisse.library.CarnetMeta
 import fr.pilmil.esquisse.library.LibraryRepository
@@ -131,12 +133,14 @@ class CarnetBackupVault(
     private val vault: BackupVault = AndroidBackupVault(),
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    private val paletteFile = File(repository.carnetsRoot.parentFile, "palettes.json")
+
     /**
      * Calcule la taille totale en octets des fichiers connus d'un carnet sur disque.
      */
     fun measureCarnetBytes(carnetDir: File): Long {
         if (!carnetDir.isDirectory) return 0L
-        return collectExportableFiles(carnetDir).sumOf { it.file.length() }
+        return collectExportableFiles(carnetDir).sumOf { it.file.length() } + paletteFile.length()
     }
 
     /**
@@ -160,7 +164,7 @@ class CarnetBackupVault(
             }
 
             val filesToArchive = collectExportableFiles(carnetDir)
-            val totalRawBytes = filesToArchive.sumOf { it.file.length() }
+            val totalRawBytes = filesToArchive.sumOf { it.file.length() } + paletteFile.length()
             if (totalRawBytes > MAX_RAW_CARNET_BYTES) {
                 throw CarnetBackupException.TooLargeException(
                     actualBytes = totalRawBytes,
@@ -311,12 +315,18 @@ class CarnetBackupVault(
             )
         }
 
+        val palettes = try {
+            if (paletteFile.isFile) paletteFile.readText().also { UserPalettesStore.decodeBackup(it) } else null
+        } catch (e: Exception) {
+            throw CarnetBackupException.IoFailureException("Lecture des palettes impossible", e)
+        }
         return SimpleJson.formatCompactObject(
             linkedMapOf(
                 "format" to FORMAT_ID,
                 "version" to FORMAT_VERSION,
                 "carnet" to carnetMap,
                 "files" to encodedFiles,
+                "userPalettes" to palettes,
             ),
         )
     }
@@ -391,6 +401,13 @@ class CarnetBackupVault(
             coverColorArgb = coverColor,
             createdAtMs = createdAtMs,
             files = decodedFiles,
+            palettes = root["userPalettes"]?.let {
+                try {
+                    UserPalettesStore.decodeBackup(requireNotNull(it as? String))
+                } catch (e: IllegalArgumentException) {
+                    throw CarnetBackupException.CorruptedArchiveException("Palettes invalides", e)
+                }
+            }.orEmpty(),
         )
     }
 
@@ -441,6 +458,7 @@ class CarnetBackupVault(
 
             val restoredMeta = repository.readCarnetMeta(finalDir)
             val restoredFeuillets = repository.listFeuillets(newCarnetId)
+            UserPalettesStore(paletteFile).mergeBackup(parsed.palettes)
             return CarnetEntry(
                 meta = restoredMeta,
                 dir = finalDir,
@@ -546,6 +564,7 @@ class CarnetBackupVault(
         val coverColorArgb: Int,
         val createdAtMs: Long,
         val files: List<DecodedArchiveFile>,
+        val palettes: List<UserPalette>,
     )
 
     companion object {
