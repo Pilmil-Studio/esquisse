@@ -339,7 +339,8 @@ int fillTextRecord(const es_text_layer_info* info, TextLayerRecord& rec) {
     }
     if (!std::isfinite(info->x) || !std::isfinite(info->y) || !std::isfinite(info->angle_deg) ||
         !std::isfinite(info->font_px) || info->font_px <= 0.5f || info->font_px > 4096.0f ||
-        info->align < 0 || info->align > 2) {
+        info->align < 0 || info->align > 2 || !std::isfinite(info->letter_spacing) ||
+        info->letter_spacing < kMinLetterSpacing || info->letter_spacing > kMaxLetterSpacing) {
         return ES_ERR_ARGUMENT;
     }
     const std::size_t fontLen = ::strnlen(info->font_id, sizeof(info->font_id));
@@ -353,6 +354,7 @@ int fillTextRecord(const es_text_layer_info* info, TextLayerRecord& rec) {
     rec.angleDeg = info->angle_deg;
     rec.argb = info->argb;
     rec.align = info->align;
+    rec.letterSpacing = info->letter_spacing;
     rec.fontId.assign(info->font_id, fontLen);
     rec.utf8Text.assign(info->utf8_text, textLen);
     return ES_OK;
@@ -390,6 +392,7 @@ TextLayerMeta metaFromRecord(const TextLayerRecord& rec) {
     m.align = rec.align;
     m.font_id = rec.fontId;
     m.utf8_text = rec.utf8Text;
+    m.letter_spacing = rec.letterSpacing;
     return m;
 }
 
@@ -824,6 +827,7 @@ int Engine::textLayerGet(int id, es_text_layer_info* out) const {
     out->align = m.align;
     copyUtf8(out->font_id, sizeof(out->font_id), m.font_id);
     copyUtf8(out->utf8_text, sizeof(out->utf8_text), m.utf8_text);
+    out->letter_spacing = m.letter_spacing;
     return ES_OK;
 }
 
@@ -913,7 +917,7 @@ void Engine::rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMet
     const int ch = static_cast<int>(cfg_.canvas_h);
     RasterizedText rast;
     if (!rasterizeUtf8Text(font.data(), font.size(), meta.utf8_text.c_str(), meta.x, meta.y, meta.font_px, meta.align,
-                           meta.angle_deg, cw, ch, rast) ||
+                           meta.angle_deg, cw, ch, rast, meta.letter_spacing * meta.font_px) ||
         rast.w == 0 || rast.h == 0 || rast.alpha.empty()) {
         return;
     }

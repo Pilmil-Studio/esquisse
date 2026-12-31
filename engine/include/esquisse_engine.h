@@ -715,6 +715,7 @@ typedef struct {
     int align;                      /* 0 = gauche, 1 = centre, 2 = droite */
     char font_id[64];               /* UTF-8, terminé par 0 */
     char utf8_text[1024];           /* UTF-8, terminé par 0 */
+    float letter_spacing;           /* espacement ajouté entre les lettres, en fraction de font_px : -0,25 à 2 ; 0 = police */
 } es_text_layer_info;
 
 int  es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_text_layer_info* info);

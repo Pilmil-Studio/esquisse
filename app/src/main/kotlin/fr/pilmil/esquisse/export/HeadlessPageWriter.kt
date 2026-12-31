@@ -20,7 +20,7 @@ class HeadlessPageWriter(
     /** Gardé d'une page à l'autre : la mémoire d'un tampon direct n'est rendue qu'au passage du ramasse-miettes. */
     private var pixels: ByteBuffer? = null
 
-    override fun write(dir: File, image: Bitmap, plan: PdfPagePlan) {
+    override fun write(dir: File, image: Bitmap, plan: PdfPagePlan): List<Int> {
         val engine = EsquisseEngine(engineBudgetBytes, plan.canvasWidth, plan.canvasHeight, 1f, headless = true)
         try {
             if (!engine.isCreated) throw IOException("Moteur indisponible")
@@ -30,6 +30,7 @@ class HeadlessPageWriter(
             check("ordre des calques", engine.layerMove(page, 0))
             check("nom du calque", engine.layerSetName(page, layerName))
             check("enregistrement", engine.docClose())
+            return listOf(page)
         } finally {
             engine.destroy()
         }

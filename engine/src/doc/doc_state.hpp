@@ -110,6 +110,7 @@ struct TextLayerMeta {
     std::int32_t align = 0;
     std::string font_id;
     std::string utf8_text;
+    float letter_spacing = 0.0f;   // fraction de font_px (state.bin version 13)
 
     bool operator==(const TextLayerMeta& other) const {
         return x == other.x &&
@@ -119,7 +120,8 @@ struct TextLayerMeta {
                argb == other.argb &&
                align == other.align &&
                font_id == other.font_id &&
-               utf8_text == other.utf8_text;
+               utf8_text == other.utf8_text &&
+               letter_spacing == other.letter_spacing;
     }
     bool operator!=(const TextLayerMeta& other) const { return !(*this == other); }
 };
@@ -324,9 +326,13 @@ inline constexpr std::uint8_t kDocStateVersionWithRasterAffine = 9;
 inline constexpr std::uint8_t kDocStateVersionWithRasterLinks = 10;
 inline constexpr std::uint8_t kDocStateVersionWithFlatIndices = 11;
 inline constexpr std::uint8_t kDocStateVersionWithSheetLinks = 12;
-// 14 : historique des réglages de calque. 13 est réservée par une autre évolution, pas encore lue ici.
+// Version 13 : espacement des lettres des calques texte, écrite seulement si l'un d'eux en a un.
+inline constexpr std::uint8_t kDocStateVersionWithTextSpacing = 13;
+// 14 : historique des réglages de calque.
 inline constexpr std::uint8_t kDocStateVersionWithPropsHistory = 14;
-// 15 est réservée à l’espacement du texte avec l’historique des réglages.
+// 15 : espacement du texte et historique des réglages dans le même état.
+inline constexpr std::uint8_t kDocStateVersionWithTextSpacingAndProps = 15;
+// 16 : relief ; contient aussi l’espacement du texte et l’historique des réglages.
 inline constexpr std::uint8_t kDocStateVersionWithRelief = 16;
 inline constexpr std::size_t kMaxPersistedWetTiles = 512;
 inline constexpr const char* kStateFileName = "state.bin";

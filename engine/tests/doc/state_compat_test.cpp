@@ -398,23 +398,57 @@ TEST(StateCompatTest, CloneSourceAndLayerCounterForceVersion6AndRoundTrip) {
     EXPECT_EQ(back.next_layer_id, 41u);
 }
 
-TEST(StateCompatTest, ReliefKeepsLayerSettingsHistoryWithoutChangingVersion14) {
+TEST(StateCompatTest, TextSpacingAndPropsHistoryUseSeparateCompatibleLayouts) {
     DocState state = loadFixtureState("doc_v3_masque");
     LayerState& layer = state.layers.back();
+    layer.has_text = true;
+    layer.text.utf8_text = "Variante";
+    layer.text.font_id = "test.ttf";
     UndoEntryIndex step{};
     step.has_props = true;
     step.props.layerId = layer.id;
     step.props.after.opacity = 0.5f;
-    state.undo_history = {step};
 
-    for (bool relief : {false, true}) {
-        layer.relief = relief;
+    for (const auto version : {kDocStateVersionWithTextSpacing, kDocStateVersionWithPropsHistory,
+                               kDocStateVersionWithTextSpacingAndProps}) {
+        layer.text.letter_spacing = version == kDocStateVersionWithPropsHistory ? 0.0f : 0.125f;
+        state.undo_history.clear();
+        if (version != kDocStateVersionWithTextSpacing) {
+            state.undo_history.push_back(step);
+        }
         const auto bytes = serializeDocState(state);
         ASSERT_FALSE(bytes.empty());
-        EXPECT_EQ(bytes.front(), relief ? kDocStateVersionWithRelief : kDocStateVersionWithPropsHistory);
+        EXPECT_EQ(bytes.front(), version);
         DocState restored;
         ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), restored), DocStatus::Ok);
         EXPECT_EQ(restored, state);
+    }
+}
+
+TEST(StateCompatTest, ReliefVersionKeepsTextSpacingAndPropsHistory) {
+    DocState state = loadFixtureState("doc_v3_masque");
+    LayerState& layer = state.layers.back();
+    layer.has_text = true;
+    layer.text.utf8_text = "Variante";
+    layer.text.font_id = "test.ttf";
+    layer.relief = true;
+    UndoEntryIndex step{};
+    step.has_props = true;
+    step.props.layerId = layer.id;
+    step.props.after.opacity = 0.5f;
+
+    for (const float spacing : {0.0f, 0.125f}) {
+        for (const bool props : {false, true}) {
+            layer.text.letter_spacing = spacing;
+            state.undo_history.clear();
+            if (props) state.undo_history.push_back(step);
+            const auto bytes = serializeDocState(state);
+            ASSERT_FALSE(bytes.empty());
+            EXPECT_EQ(bytes.front(), kDocStateVersionWithRelief);
+            DocState restored;
+            ASSERT_EQ(deserializeDocState(bytes.data(), bytes.size(), restored), DocStatus::Ok);
+            EXPECT_EQ(restored, state);
+        }
     }
 }
 

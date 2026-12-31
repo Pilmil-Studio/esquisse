@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Letter spacing</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Import</string>
+    <string name="brush_choose_export">Export</string>
+    <string name="brush_choose_all">All</string>
+    <string name="brush_choose_none">None</string>
+    <string name="brush_choose_count">%1$d selected · %2$d max</string>
+    <string name="brush_pack_export">Export pack</string>
+    <string name="brush_pack_exported">Brush pack exported</string>
+    <string name="brush_pack_failed">Brush pack export failed</string>
+    <string name="journal_error_font">A font used by a text layer is missing from this sheet</string>
+    <string name="brush_pack_missing_tip">Missing tip, pack not exported: %1$s</string>
+</resources>

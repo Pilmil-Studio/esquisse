@@ -6,6 +6,9 @@ package fr.pilmil.esquisse.library
  */
 object SimpleJson {
 
+    /** Bien au-delà de ce que l'appli écrit ; évite qu'un fichier reçu épuise la pile à l'analyse. */
+    private const val MAX_DEPTH = 64
+
     fun parseObjectOrNull(text: String): Map<String, Any?>? {
         if (text.isBlank()) return null
         val parser = Parser(text)
@@ -116,6 +119,7 @@ object SimpleJson {
 
     private class Parser(private val src: String) {
         private var pos = 0
+        private var depth = 0
 
         fun isAtEnd(): Boolean = pos >= src.length
 
@@ -163,14 +167,19 @@ object SimpleJson {
             check(pos < src.length) { "EOF" }
             return when (val ch = src[pos]) {
                 '"' -> parseString() ?: error("Bad string")
-                '{' -> parseObject() ?: error("Bad object")
-                '[' -> parseArray() ?: error("Bad array")
+                '{' -> nested { parseObject() ?: error("Bad object") }
+                '[' -> nested { parseArray() ?: error("Bad array") }
                 't' -> parseLiteral("true", true)
                 'f' -> parseLiteral("false", false)
                 'n' -> parseLiteral("null", null)
                 '-', in '0'..'9' -> parseNumber()
                 else -> error("Unexpected char: $ch")
             }
+        }
+
+        private fun <T> nested(parse: () -> T): T {
+            check(++depth <= MAX_DEPTH) { "Too deep" }
+            return parse().also { depth-- }
         }
 
         private fun parseArray(): List<Any?>? {
