@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <unistd.h>
 
 // Atelier à deux hors ligne (specs/evolutions/23) : fusion à trois, calque par calque.
 
