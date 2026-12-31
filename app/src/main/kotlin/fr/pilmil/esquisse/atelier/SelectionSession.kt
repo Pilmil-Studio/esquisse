@@ -82,6 +82,19 @@ class SelectionSession {
         return rc
     }
 
+    fun fromLayerAlpha(e: SelectionEngine, layerId: Int, mode: Int): Int {
+        val rc = e.selectionFromLayerAlpha(layerId, mode)
+        if (rc < 0) return rc
+        val fresh = mode == EsquisseConstants.SELECTION_REPLACE || model.whole
+        if (fresh && mode == EsquisseConstants.SELECTION_SUBTRACT) return rc
+        if (fresh) resetShape()
+        if (fresh || (mode == EsquisseConstants.SELECTION_ADD && !model.inverted)) {
+            rawBounds(e)?.let { model.applyLasso(rectangle(it), EsquisseConstants.SELECTION_REPLACE) }
+        }
+        exact = false
+        return rc
+    }
+
     internal fun restoreNamed(e: fr.pilmil.esquisse.engine.EsquisseEngine, bytes: ByteArray): Int {
         val rc = e.restoreNamedSelection(bytes)
         if (rc < 0) return rc

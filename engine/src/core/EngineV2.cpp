@@ -2063,6 +2063,248 @@ int Engine::selectionMagicWand(float cx, float cy, float tolerance, int gapPx, b
     return selectionLasso(poly.data(), static_cast<int>(poly.size() / 2u), mode);
 }
 
+int Engine::selectionFromLayerAlpha(int layerId, int mode) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (mode < 0 || mode > 2) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::uint32_t targetId = layerId <= 0 ? activeLayerId_ : static_cast<std::uint32_t>(layerId);
+    const int layerIdx = findLayerIndex(targetId);
+    if (layerIdx < 0) {
+        return ES_ERR_ARGUMENT;
+    }
+    const LayerState& layer = layers_[static_cast<std::size_t>(layerIdx)];
+    if (layer.isGroup() || layer.kind == ES_NODE_ADJUSTMENT) {
+        return ES_ERR_ARGUMENT;
+    }
+
+    flushAndCollectReadbacks();
+
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const int txCount = static_cast<int>(tilesX_);
+    const int tyCount = static_cast<int>(tilesY_);
+    const bool projected = layer.requiresRasterProjection();
+    const auto lid = static_cast<std::uint16_t>(layer.id);
+
+    SparseTileBitmask filled(txCount, tyCount);
+    std::vector<std::uint8_t> tileBuf(kTileBytes);
+    std::size_t filledCount = 0u;
+    for (int ty = 0; ty < tyCount; ++ty) {
+        const int yBase = ty * kTileSize;
+        const int h = std::min(kTileSize, ch - yBase);
+        for (int tx = 0; tx < txCount; ++tx) {
+            const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+            if (!projected) {
+                if (tileStore_->state(k) == TileState::Empty) continue;
+                if (!tileStore_->read(k, tileBuf.data())) continue;
+                applyLayerMask(k, tileBuf.data());
+            } else {
+                projectRasterLayerTile(layer, tx, ty, tileBuf.data());
+            }
+            const int xBase = tx * kTileSize;
+            const int w = std::min(kTileSize, cw - xBase);
+            TileBits* bits = nullptr;
+            for (int ly = 0; ly < h; ++ly) {
+                const std::uint8_t* row =
+                    tileBuf.data() + static_cast<std::size_t>(ly) * static_cast<std::size_t>(kTileSize) * 4u;
+                for (int lx = 0; lx < w; ++lx) {
+                    if (row[static_cast<std::size_t>(lx) * 4u + 3u] >= 128u) {
+                        if (!bits) bits = filled.getOrCreateTile(tx, ty);
+                        bits->set(lx, ly);
+                        ++filledCount;
+                    }
+                }
+            }
+        }
+    }
+    if (filledCount == 0u) {
+        return ES_ERR_STATE;
+    }
+
+    auto isIn = [&](int x, int y) -> bool {
+        return x >= 0 && x < cw && y >= 0 && y < ch && filled.get(x, y);
+    };
+    auto packEdge = [](int vx, int vy, int dir) -> std::uint64_t {
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(vx)) << 34) |
+               (static_cast<std::uint64_t>(static_cast<std::uint32_t>(vy)) << 2) |
+               static_cast<std::uint64_t>(dir & 3);
+    };
+
+    static constexpr int dx[4] = {1, 0, -1, 0};
+    static constexpr int dy[4] = {0, 1, 0, -1};
+    // Arêtes unitaires orientées avec le pixel rempli à droite (îlots en sens horaire, trous en antihoraire).
+    std::unordered_set<std::uint64_t> remainingEdges;
+    std::vector<std::uint64_t> edgeOrder;
+    auto addEdge = [&](int vx, int vy, int dir) {
+        const std::uint64_t key = packEdge(vx, vy, dir);
+        remainingEdges.insert(key);
+        edgeOrder.push_back(key);
+    };
+
+    for (int ty = 0; ty < tyCount; ++ty) {
+        const int yBase = ty * kTileSize;
+        const int h = std::min(kTileSize, ch - yBase);
+        for (int tx = 0; tx < txCount; ++tx) {
+            const TileBits* bits = filled.getTile(tx, ty);
+            if (!bits) continue;
+            const int xBase = tx * kTileSize;
+            const int w = std::min(kTileSize, cw - xBase);
+            for (int ly = 0; ly < h; ++ly) {
+                const int y = yBase + ly;
+                for (int lx = 0; lx < w; ++lx) {
+                    if (!bits->get(lx, ly)) continue;
+                    const int x = xBase + lx;
+                    if (!isIn(x, y - 1)) addEdge(x, y, 0);
+                    if (!isIn(x + 1, y)) addEdge(x + 1, y, 1);
+                    if (!isIn(x, y + 1)) addEdge(x + 1, y + 1, 2);
+                    if (!isIn(x - 1, y)) addEdge(x, y + 1, 3);
+                }
+            }
+        }
+    }
+
+    struct Loop {
+        std::vector<float> xy;
+        double absArea2 = 0.0;
+        bool isOuter = true;
+    };
+    std::vector<Loop> loops;
+    const std::size_t maxSteps = edgeOrder.size() + 4u;
+    for (std::uint64_t startKey : edgeOrder) {
+        if (remainingEdges.find(startKey) == remainingEdges.end()) continue;
+        const int startDir = static_cast<int>(startKey & 3u);
+        const int startVy = static_cast<int>((startKey >> 2) & 0xFFFFFFFFu);
+        const int startVx = static_cast<int>(startKey >> 34);
+        int vx = startVx;
+        int vy = startVy;
+        int dir = startDir;
+        int lastDir = -1;
+        std::vector<float> poly;
+        for (std::size_t step = 0; step < maxSteps; ++step) {
+            const std::uint64_t curKey = packEdge(vx, vy, dir);
+            if (!remainingEdges.erase(curKey)) break;
+            if (dir != lastDir) {
+                poly.push_back(static_cast<float>(vx));
+                poly.push_back(static_cast<float>(vy));
+                lastDir = dir;
+            }
+            vx += dx[dir];
+            vy += dy[dir];
+            if (vx == startVx && vy == startVy) {
+                if (remainingEdges.find(startKey) == remainingEdges.end()) {
+                    // Boucle fermée sur l'arête de départ : retirer le sommet initial s'il est colinéaire.
+                    if (lastDir == startDir && poly.size() >= 8u) {
+                        poly.erase(poly.begin(), poly.begin() + 2);
+                    }
+                    break;
+                }
+            }
+            const int candidates[3] = {(dir + 3) & 3, dir, (dir + 1) & 3};
+            int nextDir = -1;
+            for (int c : candidates) {
+                if (remainingEdges.find(packEdge(vx, vy, c)) != remainingEdges.end()) {
+                    nextDir = c;
+                    break;
+                }
+            }
+            if (nextDir < 0) break;
+            dir = nextDir;
+        }
+        if (poly.size() < 6u) continue;
+        const std::size_t n = poly.size() / 2u;
+        double area2 = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::size_t j = (i + 1u) % n;
+            area2 += static_cast<double>(poly[2u * i]) * static_cast<double>(poly[2u * j + 1u]) -
+                     static_cast<double>(poly[2u * j]) * static_cast<double>(poly[2u * i + 1u]);
+        }
+        if (std::abs(area2) < 1e-3) continue;
+        loops.push_back(Loop{std::move(poly), std::abs(area2), area2 > 0.0});
+    }
+    if (loops.empty()) {
+        return ES_ERR_STATE;
+    }
+
+    // Tri par aire décroissante : garantit l'imbrication exacte (îlot > trou > îlot interne).
+    std::stable_sort(loops.begin(), loops.end(), [](const Loop& a, const Loop& b) {
+        return a.absArea2 > b.absArea2;
+    });
+
+    if (mode == 2 && selection_.whole) {
+        return ES_OK;
+    }
+    const bool replaceFresh = (mode == 0 || selection_.whole);
+    const std::size_t maxPolys = replaceFresh
+        ? kSelectionMaxPolygons
+        : (selection_.polys.size() < kSelectionMaxPolygons ? kSelectionMaxPolygons - selection_.polys.size() : 0u);
+    if (maxPolys == 0u) {
+        return ES_ERR_STATE;
+    }
+    if (loops.size() > maxPolys) {
+        loops.resize(maxPolys);
+    }
+
+    const std::size_t existingPts = replaceFresh ? 0u : selection_.pointCount();
+    if (existingPts >= kSelectionMaxPoints) {
+        return ES_ERR_STATE;
+    }
+    const std::size_t pointBudget = kSelectionMaxPoints - existingPts;
+    std::size_t totalPts = 0u;
+    for (const Loop& lp : loops) totalPts += lp.xy.size() / 2u;
+    if (totalPts > pointBudget) {
+        const std::size_t perLoopCap = std::max<std::size_t>(3u, pointBudget / loops.size());
+        for (Loop& lp : loops) {
+            const std::size_t n = lp.xy.size() / 2u;
+            if (n <= perLoopCap) continue;
+            const std::size_t stride = (n + perLoopCap - 1u) / perLoopCap;
+            std::vector<float> decimated;
+            decimated.reserve(perLoopCap * 2u);
+            for (std::size_t i = 0; i < n && decimated.size() / 2u < perLoopCap; i += stride) {
+                decimated.push_back(lp.xy[2u * i]);
+                decimated.push_back(lp.xy[2u * i + 1u]);
+            }
+            if (decimated.size() >= 6u) lp.xy.swap(decimated);
+        }
+        // Ultime garde-fou si des boucles très courtes dépassent encore le budget.
+        std::size_t used = 0u;
+        std::size_t keep = 0u;
+        for (; keep < loops.size(); ++keep) {
+            const std::size_t n = loops[keep].xy.size() / 2u;
+            if (used + n > pointBudget) break;
+            used += n;
+        }
+        if (keep == 0u) return ES_ERR_STATE;
+        loops.resize(keep);
+    }
+
+    SelectionDesc target = replaceFresh ? SelectionDesc{} : selection_;
+    target.whole = false;
+    if (replaceFresh) {
+        target.invert = false;
+        target.featherPx = 0.0f;
+        target.expandPx = 0.0f;
+        target.polys.clear();
+    }
+    for (Loop& lp : loops) {
+        SelectionPolygon p;
+        // En mode 2 (retirer) sur une sélection existante, les îlots retirent ; ignorer les trous évite d'ajouter.
+        if (mode == 2 && !replaceFresh && !lp.isOuter) continue;
+        const bool add = (mode == 2 && !replaceFresh) ? false : lp.isOuter;
+        p.mode = (add != target.invert) ? kSelectionModeAdd : kSelectionModeSubtract;
+        p.xy = std::move(lp.xy);
+        target.polys.push_back(std::move(p));
+    }
+    if (target.polys.empty()) {
+        return ES_ERR_STATE;
+    }
+    selection_ = std::move(target);
+    refreshSelectionVeil();
+    return ES_OK;
+}
+
 void Engine::clearLiquifySession() noexcept {
     discardLiquifyPreview();
     liquifySessionActive_ = false;

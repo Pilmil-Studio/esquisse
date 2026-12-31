@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Gamut mask</string>
+    <string name="gamut_mask_off">Off</string>
+    <string name="gamut_mask_locked_short">Locked</string>
+    <string name="gamut_mask_free_short">Free</string>
+    <string name="gamut_mask_rotation">Rotation</string>
+    <string name="gamut_mask_lock">Lock wheel</string>
+    <string name="gamut_mask_locked">Locked</string>
+    <string name="gamut_preset_none">None</string>
+    <string name="gamut_preset_triad">Triad</string>
+    <string name="gamut_preset_band">Band</string>
+    <string name="gamut_preset_ysplit">Y-split</string>
+    <string name="gamut_preset_diamond">Diamond</string>
+    <string name="spectral_mixer_header">Pigment mixer</string>
+    <string name="spectral_mixer_wells">Wells</string>
+    <string name="spectral_mixer_well_cd">Well %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Load active</string>
+    <string name="spectral_mixer_strip">Mix strip</string>
+    <string name="spectral_mixer_ratio">Ratio</string>
+    <string name="spectral_mixer_apply">Use %1$s</string>
+    <string name="brush_search_placeholder">Search brushes</string>
+    <string name="brush_search_clear">Clear search</string>
+    <string name="brush_search_empty">No brush matches this filter.</string>
+    <string name="brush_section_favorites">Favorites</string>
+    <string name="brush_section_recents">Recent</string>
+    <string name="brush_favorite_add">Pin %1$s</string>
+    <string name="brush_favorite_remove">Unpin %1$s</string>
+    <string name="brush_favorite_state_on">Pinned</string>
+    <string name="brush_favorite_state_off">Not pinned</string>
+    <string name="selection_from_layer">Select pixels</string>
+    <string name="puppet_warp_toggle">Puppet</string>
+    <string name="puppet_warp_remove_pin">Remove pin</string>
+    <string name="puppet_warp_reset">Reset pins</string>
+    <string name="puppet_warp_nudge_left">Move pin left</string>
+    <string name="puppet_warp_nudge_up">Move pin up</string>
+    <string name="puppet_warp_nudge_down">Move pin down</string>
+    <string name="puppet_warp_nudge_right">Move pin right</string>
+    <string name="puppet_warp_pin_cd">Pin %1$d of %2$d</string>
+    <string name="puppet_warp_empty">Tap the layer to place a pin.</string>
+</resources>

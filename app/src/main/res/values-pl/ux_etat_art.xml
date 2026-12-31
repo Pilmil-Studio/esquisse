@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Maska gamutu</string>
+    <string name="gamut_mask_off">Wyłączona</string>
+    <string name="gamut_mask_locked_short">Zablokowana</string>
+    <string name="gamut_mask_free_short">Swobodna</string>
+    <string name="gamut_mask_rotation">Obrót</string>
+    <string name="gamut_mask_lock">Zablokuj koło</string>
+    <string name="gamut_mask_locked">Zablokowana</string>
+    <string name="gamut_preset_none">Brak</string>
+    <string name="gamut_preset_triad">Triada</string>
+    <string name="gamut_preset_band">Pas</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Romb</string>
+    <string name="spectral_mixer_header">Mieszalnik pigmentów</string>
+    <string name="spectral_mixer_wells">Wgłębienia</string>
+    <string name="spectral_mixer_well_cd">Wgłębienie %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Wczytaj aktywny</string>
+    <string name="spectral_mixer_strip">Pasek mieszania</string>
+    <string name="spectral_mixer_ratio">Proporcja</string>
+    <string name="spectral_mixer_apply">Użyj %1$s</string>
+    <string name="brush_search_placeholder">Szukaj pędzli</string>
+    <string name="brush_search_clear">Wyczyść wyszukiwanie</string>
+    <string name="brush_search_empty">Żaden pędzel nie pasuje do filtra.</string>
+    <string name="brush_section_favorites">Ulubione</string>
+    <string name="brush_section_recents">Ostatnie</string>
+    <string name="brush_favorite_add">Przypnij %1$s</string>
+    <string name="brush_favorite_remove">Odepnij %1$s</string>
+    <string name="brush_favorite_state_on">Przypięty</string>
+    <string name="brush_favorite_state_off">Nieprzypięty</string>
+    <string name="selection_from_layer">Zaznacz piksele</string>
+    <string name="puppet_warp_toggle">Marionetka</string>
+    <string name="puppet_warp_remove_pin">Usuń pinezkę</string>
+    <string name="puppet_warp_reset">Resetuj</string>
+    <string name="puppet_warp_nudge_left">Przesuń pinezkę w lewo</string>
+    <string name="puppet_warp_nudge_up">Przesuń pinezkę w górę</string>
+    <string name="puppet_warp_nudge_down">Przesuń pinezkę w dół</string>
+    <string name="puppet_warp_nudge_right">Przesuń pinezkę w prawo</string>
+    <string name="puppet_warp_pin_cd">Pinezka %1$d z %2$d</string>
+    <string name="puppet_warp_empty">Dotknij warstwy, aby postawić pinezkę.</string>
+</resources>

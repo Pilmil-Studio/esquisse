@@ -1049,6 +1049,12 @@ int es_selection_magic_wand(es_engine* e, float cx, float cy, float tolerance,
     });
 }
 
+int es_selection_from_layer_alpha(es_engine* e, int layer_id, int mode) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.selectionFromLayerAlpha(layer_id, mode);
+    });
+}
+
 int es_selection_feather(es_engine* e, float radius_px) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.selectionFeather(radius_px); });
 }

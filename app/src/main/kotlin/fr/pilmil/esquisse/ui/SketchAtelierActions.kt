@@ -93,6 +93,12 @@ internal fun rememberSketchAtelierActions(
             selection.finish()
             controller.enterVectorEdit(layerId)
         },
+        onSelectLayerPixels = { layerId ->
+            activePopover = ActivePopover.NONE
+            fillActive = false
+            historyOpen = false
+            selection.selectLayerPixels(layerId)
+        },
         onExportPdf = {
             activePopover = ActivePopover.NONE
             pdfSaver.launch("${carnetTitle.ifBlank { "carnet" }}.pdf")

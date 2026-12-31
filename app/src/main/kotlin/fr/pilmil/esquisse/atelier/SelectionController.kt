@@ -13,6 +13,8 @@ import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.engine.EsquisseEngine
 import fr.pilmil.esquisse.engine.SelectionEngine
 import fr.pilmil.esquisse.input.InteractionMode
+import fr.pilmil.esquisse.transform.PuppetPin
+import fr.pilmil.esquisse.transform.PuppetWarpSolver
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
 import kotlin.math.sin
@@ -155,6 +157,19 @@ class SelectionController(
     /** Mode distorsion libre 4 coins (sous-mode de meshMode manipulant uniquement les 4 coins). */
     var quadMode by mutableStateOf(false)
         private set
+
+    /** Mode marionnette 2D MLS rigide (sous-mode de meshMode piloté par épingles). */
+    var puppetMode by mutableStateOf(false)
+        private set
+
+    var puppetPins by mutableStateOf<List<PuppetPin>>(emptyList())
+        private set
+
+    var selectedPuppetPinId by mutableIntStateOf(-1)
+        private set
+
+    private var nextPuppetPinId = 1
+    private val puppetBaseMesh = FloatArray(18)
 
     val meshPoints = FloatArray(18)
     private var activeMeshHandle = -1
@@ -309,6 +324,19 @@ class SelectionController(
     /** Croix du badge « Dans la sélection » : désélectionner depuis l'outil de dessin. */
     fun deselect() = clear()
 
+    /** Sélectionne les pixels opaques (alpha >= 128) du calque donné et active le mode Sélection. */
+    fun selectLayerPixels(layerId: Int) {
+        if (!editable()) return
+        view.runOnEngine(redraw = true) { e ->
+            val rc = session.fromLayerAlpha(e, layerId, EsquisseConstants.SELECTION_REPLACE)
+            when {
+                rc >= 0 -> publish(e) { enter() }
+                rc == EsquisseConstants.ES_ERR_STATE -> view.post { onMessage(str(R.string.sel_msg_empty)) }
+                else -> view.post { onMessage(str(R.string.msg_action_failed)) }
+            }
+        }
+    }
+
     private fun applyLasso(xy: FloatArray) {
         if (!idle()) return
         val engineMode = mode.engineCode
@@ -454,6 +482,7 @@ class SelectionController(
         transform = null
         meshMode = false
         quadMode = false
+        clearPuppetState()
         activeMeshHandle = -1
         updateMode()
         val identity = g.isIdentity
@@ -474,6 +503,7 @@ class SelectionController(
         transform = null
         meshMode = false
         quadMode = false
+        clearPuppetState()
         activeMeshHandle = -1
         updateMode()
         view.runOnEngine(redraw = true) { it.transformCancel() }
@@ -481,15 +511,17 @@ class SelectionController(
 
     fun toggleMeshMode() {
         val g = transform ?: return
-        if (!meshMode || quadMode) {
+        if (!meshMode || quadMode || puppetMode) {
             if (!meshMode) synchronized(meshPoints) { g.writeMesh3x3(meshPoints) }
             meshMode = true
             quadMode = false
+            clearPuppetState()
             activeMeshHandle = -1
             pushMeshUpdate()
         } else {
             meshMode = false
             quadMode = false
+            clearPuppetState()
             activeMeshHandle = -1
             pushUpdate()
         }
@@ -501,15 +533,76 @@ class SelectionController(
             if (!meshMode) synchronized(meshPoints) { g.writeMesh3x3(meshPoints) }
             meshMode = true
             quadMode = true
+            clearPuppetState()
             activeMeshHandle = -1
             interpolateQuadInnerPoints()
             pushMeshUpdate()
         } else {
             meshMode = false
             quadMode = false
+            clearPuppetState()
             activeMeshHandle = -1
             pushUpdate()
         }
+    }
+
+    fun togglePuppetMode() {
+        val g = transform ?: return
+        if (!meshMode || !puppetMode) {
+            synchronized(meshPoints) {
+                if (!meshMode) g.writeMesh3x3(meshPoints)
+                System.arraycopy(meshPoints, 0, puppetBaseMesh, 0, 18)
+            }
+            meshMode = true
+            quadMode = false
+            puppetMode = true
+            puppetPins = emptyList()
+            selectedPuppetPinId = -1
+            nextPuppetPinId = 1
+            activeMeshHandle = -1
+            pushMeshUpdate()
+        } else {
+            meshMode = false
+            quadMode = false
+            clearPuppetState()
+            activeMeshHandle = -1
+            pushUpdate()
+        }
+    }
+
+    fun removeSelectedPuppetPin() {
+        if (!puppetMode || selectedPuppetPinId < 0) return
+        val remaining = puppetPins.filterNot { it.id == selectedPuppetPinId }
+        puppetPins = remaining
+        selectedPuppetPinId = remaining.lastOrNull()?.id ?: -1
+        recomputePuppetMesh()
+    }
+
+    fun resetPuppetPins() {
+        if (!puppetMode) return
+        puppetPins = emptyList()
+        selectedPuppetPinId = -1
+        recomputePuppetMesh()
+    }
+
+    fun nudgeSelectedPuppetPin(dx: Float, dy: Float) {
+        if (!puppetMode || selectedPuppetPinId < 0) return
+        puppetPins = puppetPins.map { p ->
+            if (p.id == selectedPuppetPinId) p.copy(dstX = p.dstX + dx, dstY = p.dstY + dy) else p
+        }
+        recomputePuppetMesh()
+    }
+
+    private fun clearPuppetState() {
+        puppetMode = false
+        puppetPins = emptyList()
+        selectedPuppetPinId = -1
+    }
+
+    private fun recomputePuppetMesh() {
+        val solved = PuppetWarpSolver.solveMesh3x3(puppetBaseMesh, puppetPins)
+        synchronized(meshPoints) { System.arraycopy(solved, 0, meshPoints, 0, 18) }
+        pushMeshUpdate()
     }
 
     private fun interpolateQuadInnerPoints() {
@@ -700,6 +793,26 @@ class SelectionController(
 
     override fun transformDown(cx: Float, cy: Float, zoom: Float): Boolean {
         val g = transform ?: return false
+        if (meshMode && puppetMode) {
+            val hitId = PuppetWarpSolver.findNearestPinId(puppetPins, cx, cy, handleRadius(zoom).toFloat())
+            if (hitId >= 0) {
+                selectedPuppetPinId = hitId
+                activeMeshHandle = hitId
+                transformVersion++
+                return true
+            }
+            if (puppetPins.size < PuppetWarpSolver.MAX_PINS) {
+                val (srcX, srcY) = PuppetWarpSolver.invertPoint(cx, cy, puppetPins)
+                val id = nextPuppetPinId++
+                puppetPins = puppetPins + PuppetPin(id, srcX = srcX, srcY = srcY, dstX = cx, dstY = cy)
+                selectedPuppetPinId = id
+                activeMeshHandle = id
+                onShapeConstrained()
+                transformVersion++
+                return true
+            }
+            return false
+        }
         if (meshMode) {
             val r = handleRadius(zoom)
             var best = -1
@@ -724,6 +837,15 @@ class SelectionController(
     }
 
     override fun transformDrag(cx: Float, cy: Float) {
+        if (meshMode && puppetMode) {
+            if (activeMeshHandle >= 0) {
+                puppetPins = puppetPins.map { p ->
+                    if (p.id == activeMeshHandle) p.copy(dstX = cx, dstY = cy) else p
+                }
+                recomputePuppetMesh()
+            }
+            return
+        }
         if (meshMode) {
             if (activeMeshHandle in 0 until 9) {
                 synchronized(meshPoints) {

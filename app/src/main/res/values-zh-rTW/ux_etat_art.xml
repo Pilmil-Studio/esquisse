@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">色域遮色片</string>
+    <string name="gamut_mask_off">關閉</string>
+    <string name="gamut_mask_locked_short">已鎖定</string>
+    <string name="gamut_mask_free_short">自由</string>
+    <string name="gamut_mask_rotation">旋轉</string>
+    <string name="gamut_mask_lock">鎖定色環</string>
+    <string name="gamut_mask_locked">已鎖定</string>
+    <string name="gamut_preset_none">無</string>
+    <string name="gamut_preset_triad">三色組</string>
+    <string name="gamut_preset_band">色帶</string>
+    <string name="gamut_preset_ysplit">Y形</string>
+    <string name="gamut_preset_diamond">菱形</string>
+    <string name="spectral_mixer_header">顏料混色器</string>
+    <string name="spectral_mixer_wells">色槽</string>
+    <string name="spectral_mixer_well_cd">色槽 %1$d，%2$s</string>
+    <string name="spectral_mixer_load">載入目前色</string>
+    <string name="spectral_mixer_strip">混色條</string>
+    <string name="spectral_mixer_ratio">比例</string>
+    <string name="spectral_mixer_apply">使用 %1$s</string>
+    <string name="brush_search_placeholder">搜尋筆刷</string>
+    <string name="brush_search_clear">清除搜尋</string>
+    <string name="brush_search_empty">沒有相符的筆刷。</string>
+    <string name="brush_section_favorites">收藏</string>
+    <string name="brush_section_recents">最近</string>
+    <string name="brush_favorite_add">釘選 %1$s</string>
+    <string name="brush_favorite_remove">取消釘選 %1$s</string>
+    <string name="brush_favorite_state_on">已釘選</string>
+    <string name="brush_favorite_state_off">未釘選</string>
+    <string name="selection_from_layer">選取像素</string>
+    <string name="puppet_warp_toggle">操控變形</string>
+    <string name="puppet_warp_remove_pin">移除圖釘</string>
+    <string name="puppet_warp_reset">重設</string>
+    <string name="puppet_warp_nudge_left">圖釘左移</string>
+    <string name="puppet_warp_nudge_up">圖釘上移</string>
+    <string name="puppet_warp_nudge_down">圖釘下移</string>
+    <string name="puppet_warp_nudge_right">圖釘右移</string>
+    <string name="puppet_warp_pin_cd">圖釘 %1$d / %2$d</string>
+    <string name="puppet_warp_empty">點擊圖層放置圖釘。</string>
+</resources>

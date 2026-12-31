@@ -209,6 +209,7 @@ class SelectionSessionTest {
         override val canvasHeight = 100
         var selection = Selection()
         var wandOutline: FloatArray? = null
+        var alphaOutline: FloatArray? = null
         var erased = 0
 
         override fun selectionLasso(xy: FloatArray, nPoints: Int, mode: Int): Int {
@@ -224,6 +225,9 @@ class SelectionSessionTest {
         override fun selectionMagicWand(
             cx: Float, cy: Float, tolerance: Float, gapPx: Int, referenceAll: Boolean, mode: Int,
         ): Int = wandOutline?.let { selectionLasso(it, it.size / 2, mode) } ?: EsquisseConstants.ES_ERR_STATE
+
+        override fun selectionFromLayerAlpha(layerId: Int, mode: Int): Int =
+            alphaOutline?.let { selectionLasso(it, it.size / 2, mode) } ?: EsquisseConstants.ES_ERR_STATE
 
         override fun selectionFeather(radiusPx: Float): Int {
             if (!selection.whole) selection = selection.copy(feather = radiusPx)
@@ -273,6 +277,29 @@ class SelectionSessionTest {
         override fun fillGradient(
             x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, type: Int,
         ): Int = 0
+    }
+
+    @Test
+    fun fromLayerAlphaUpdatesBoundsAndMarksContourNonExact() {
+        val e = FakeEngine()
+        val s = SelectionSession()
+        e.alphaOutline = floatArrayOf(10f, 20f, 50f, 20f, 50f, 70f, 10f, 70f)
+        assertEquals(0, s.fromLayerAlpha(e, layerId = 2, mode = REPLACE))
+        val st = s.state(e)
+        assertFalse(st.whole)
+        assertFalse(st.exactContour)
+        assertFalse(s.canRestore)
+        assertEquals(SelectionBounds(10f, 20f, 40f, 50f), st.bounds)
+    }
+
+    @Test
+    fun fromLayerAlphaOnEmptyLayerReturnsErrorWithoutMutatingState() {
+        val e = FakeEngine()
+        val s = SelectionSession()
+        e.alphaOutline = null
+        assertEquals(EsquisseConstants.ES_ERR_STATE, s.fromLayerAlpha(e, layerId = 2, mode = REPLACE))
+        assertTrue(s.state(e).whole)
+        assertTrue(s.canRestore)
     }
 
     private companion object {

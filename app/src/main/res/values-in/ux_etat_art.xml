@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Masker gamut</string>
+    <string name="gamut_mask_off">Mati</string>
+    <string name="gamut_mask_locked_short">Terkunci</string>
+    <string name="gamut_mask_free_short">Bebas</string>
+    <string name="gamut_mask_rotation">Rotasi</string>
+    <string name="gamut_mask_lock">Kunci roda</string>
+    <string name="gamut_mask_locked">Terkunci</string>
+    <string name="gamut_preset_none">Tidak ada</string>
+    <string name="gamut_preset_triad">Triad</string>
+    <string name="gamut_preset_band">Pita</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Belah ketupat</string>
+    <string name="spectral_mixer_header">Pencampur pigmen</string>
+    <string name="spectral_mixer_wells">Palet</string>
+    <string name="spectral_mixer_well_cd">Palet %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Muat aktif</string>
+    <string name="spectral_mixer_strip">Jalur campur</string>
+    <string name="spectral_mixer_ratio">Rasio</string>
+    <string name="spectral_mixer_apply">Pakai %1$s</string>
+    <string name="brush_search_placeholder">Cari kuas</string>
+    <string name="brush_search_clear">Hapus pencarian</string>
+    <string name="brush_search_empty">Tidak ada kuas yang cocok.</string>
+    <string name="brush_section_favorites">Favorit</string>
+    <string name="brush_section_recents">Terbaru</string>
+    <string name="brush_favorite_add">Sematkan %1$s</string>
+    <string name="brush_favorite_remove">Lepas %1$s</string>
+    <string name="brush_favorite_state_on">Disematkan</string>
+    <string name="brush_favorite_state_off">Belum disematkan</string>
+    <string name="selection_from_layer">Pilih piksel</string>
+    <string name="puppet_warp_toggle">Boneka</string>
+    <string name="puppet_warp_remove_pin">Hapus pin</string>
+    <string name="puppet_warp_reset">Atur ulang</string>
+    <string name="puppet_warp_nudge_left">Geser pin ke kiri</string>
+    <string name="puppet_warp_nudge_up">Geser pin ke atas</string>
+    <string name="puppet_warp_nudge_down">Geser pin ke bawah</string>
+    <string name="puppet_warp_nudge_right">Geser pin ke kanan</string>
+    <string name="puppet_warp_pin_cd">Pin %1$d dari %2$d</string>
+    <string name="puppet_warp_empty">Ketuk lapisan untuk memasang pin.</string>
+</resources>

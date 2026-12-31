@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Máscara de gama</string>
+    <string name="gamut_mask_off">Desactivada</string>
+    <string name="gamut_mask_locked_short">Bloqueada</string>
+    <string name="gamut_mask_free_short">Libre</string>
+    <string name="gamut_mask_rotation">Rotación</string>
+    <string name="gamut_mask_lock">Bloquear rueda</string>
+    <string name="gamut_mask_locked">Bloqueada</string>
+    <string name="gamut_preset_none">Ninguna</string>
+    <string name="gamut_preset_triad">Tríada</string>
+    <string name="gamut_preset_band">Banda</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Rombo</string>
+    <string name="spectral_mixer_header">Mezclador de pigmentos</string>
+    <string name="spectral_mixer_wells">Pocillos</string>
+    <string name="spectral_mixer_well_cd">Pocillo %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Cargar activa</string>
+    <string name="spectral_mixer_strip">Tira de mezcla</string>
+    <string name="spectral_mixer_ratio">Proporción</string>
+    <string name="spectral_mixer_apply">Usar %1$s</string>
+    <string name="brush_search_placeholder">Buscar pinceles</string>
+    <string name="brush_search_clear">Borrar búsqueda</string>
+    <string name="brush_search_empty">Ningún pincel coincide con este filtro.</string>
+    <string name="brush_section_favorites">Favoritos</string>
+    <string name="brush_section_recents">Recientes</string>
+    <string name="brush_favorite_add">Fijar %1$s</string>
+    <string name="brush_favorite_remove">Quitar %1$s</string>
+    <string name="brush_favorite_state_on">Fijado</string>
+    <string name="brush_favorite_state_off">No fijado</string>
+    <string name="selection_from_layer">Seleccionar píxeles</string>
+    <string name="puppet_warp_toggle">Marioneta</string>
+    <string name="puppet_warp_remove_pin">Quitar chincheta</string>
+    <string name="puppet_warp_reset">Restablecer</string>
+    <string name="puppet_warp_nudge_left">Mover chincheta a la izquierda</string>
+    <string name="puppet_warp_nudge_up">Mover chincheta arriba</string>
+    <string name="puppet_warp_nudge_down">Mover chincheta abajo</string>
+    <string name="puppet_warp_nudge_right">Mover chincheta a la derecha</string>
+    <string name="puppet_warp_pin_cd">Chincheta %1$d de %2$d</string>
+    <string name="puppet_warp_empty">Toca la capa para colocar una chincheta.</string>
+</resources>

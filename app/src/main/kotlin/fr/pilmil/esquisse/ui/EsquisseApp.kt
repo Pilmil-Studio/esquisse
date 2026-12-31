@@ -829,6 +829,8 @@ fun EsquisseApp(
                     },
                     onStringPullChange = { dp -> scope.launch { prefsStore.setStringPullDp(dp) } },
                     onQuickShapeChange = { on -> scope.launch { prefsStore.setQuickShape(on) } },
+                    onToggleFavoriteBrush = { key -> scope.launch { prefsStore.toggleFavoriteBrush(key) } },
+                    onRecordRecentBrush = { key -> scope.launch { prefsStore.recordRecentBrush(key) } },
                     onStabilizationChange = { pct -> scope.launch { prefsStore.setStabilizationPct(pct) } },
                     onQuickPinchResetChange = { on -> scope.launch { prefsStore.setQuickPinchReset(on) } },
                     onShadingModeChange = { on -> scope.launch { prefsStore.setShadingMode(on) } },

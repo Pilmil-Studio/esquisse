@@ -74,6 +74,7 @@ import fr.pilmil.esquisse.atelier.WorkspaceMode
 import fr.pilmil.esquisse.brush.AtelierBrushPreset
 import fr.pilmil.esquisse.brush.BrushCatalog
 import fr.pilmil.esquisse.brush.BrushFamily
+import fr.pilmil.esquisse.brush.BrushFilterModel
 import fr.pilmil.esquisse.engine.DeviceClass
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.prefs.BrushAdjustment
@@ -341,6 +342,10 @@ fun BrushPopover(
     selectedExtendedBrushId: String? = null,
     onSelectExtendedBrush: (AtelierBrushPreset) -> Unit = {},
     onEditExtendedBrush: (AtelierBrushPreset) -> Unit = {},
+    favoriteBrushKeys: Set<String> = emptySet(),
+    recentBrushKeys: List<String> = emptyList(),
+    onToggleFavoriteBrush: ((String) -> Unit)? = null,
+    onRecordRecentBrush: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val rawColor = Color(previewColorArgb)
@@ -356,6 +361,68 @@ fun BrushPopover(
     val byFamily = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspace)
     val sections = remember(byFamily, deviceClass) { BrushCatalog.familySections(byFamily, deviceClass) }
     var familyFilter by rememberSaveable { mutableStateOf<BrushFamily?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val customNames = customBrushes.associate { it.id to it.name }
+    val presetNames = ALL_BRUSHES.associate { it.id to stringResource(it.nameRes) }
+    val extendedPresets = sections.flatMap { it.extended }
+    val extendedNames = extendedPresets.associate { it.id to stringResource(it.nameRes) }
+
+    val resolveQuick: (String) -> QuickBrushEntry? = { key ->
+        when {
+            key.startsWith("p:") -> {
+                val id = key.removePrefix("p:").toIntOrNull()
+                val label = id?.let { presetNames[it] }
+                if (id != null && label != null) {
+                    QuickBrushEntry(
+                        key = key,
+                        label = label,
+                        isSelected = !isEraserActive && selectedCustomBrushId == null &&
+                            selectedExtendedBrushId == null && selectedBrushId == id,
+                        onSelect = {
+                            onRecordRecentBrush?.invoke(key)
+                            onSelectBrush(id)
+                        },
+                    )
+                } else null
+            }
+            key.startsWith("e:") -> {
+                val id = key.removePrefix("e:")
+                val preset = extendedPresets.firstOrNull { it.id == id }
+                val label = extendedNames[id]
+                if (preset != null && label != null) {
+                    QuickBrushEntry(
+                        key = key,
+                        label = label,
+                        isSelected = !isEraserActive && selectedCustomBrushId == null && selectedExtendedBrushId == id,
+                        onSelect = {
+                            onRecordRecentBrush?.invoke(key)
+                            onSelectExtendedBrush(preset)
+                        },
+                    )
+                } else null
+            }
+            key.startsWith("c:") -> {
+                val id = key.removePrefix("c:")
+                val custom = customBrushes.firstOrNull { it.id == id }
+                val label = customNames[id]
+                if (custom != null && label != null) {
+                    QuickBrushEntry(
+                        key = key,
+                        label = label,
+                        isSelected = !isEraserActive && selectedCustomBrushId == id,
+                        onSelect = {
+                            onRecordRecentBrush?.invoke(key)
+                            onSelectCustomBrush(custom)
+                        },
+                    )
+                } else null
+            }
+            else -> null
+        }
+    }
+    val favoriteEntries = if (searchQuery.isBlank()) favoriteBrushKeys.mapNotNull(resolveQuick) else emptyList()
+    val recentEntries = if (searchQuery.isBlank()) recentBrushKeys.mapNotNull(resolveQuick) else emptyList()
     val panelShape = RoundedCornerShape(4.dp)
 
     Surface(
@@ -374,35 +441,52 @@ fun BrushPopover(
                 .padding(10.dp),
         ) {
             AtelierChip(stringResource(R.string.color_swatch), false, onClick = onOpenColors)
+            BrushSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+            if (favoriteEntries.isNotEmpty()) {
+                QuickBrushStrip(stringResource(R.string.brush_section_favorites), favoriteEntries)
+            }
+            if (recentEntries.isNotEmpty()) {
+                QuickBrushStrip(stringResource(R.string.brush_section_recents), recentEntries)
+            }
             // Une brosse de l'Atelier reste active au retour dans le Carnet, où elle n'est pas dans la liste : on la nomme.
             val keptPreset = if (byFamily || selectedCustomBrushId != null) null else BrushCatalog.findExtendedBrush(selectedExtendedBrushId)
             if (keptPreset != null) {
                 BrushListHeading(stringResource(R.string.brush_kept_from_atelier))
                 ExtendedBrushRow(keptPreset, !isEraserActive, strokeColor, onSelectExtendedBrush, onEditExtendedBrush)
             }
-            if (customBrushes.isNotEmpty()) {
+            val visibleCustoms = customBrushes.filter { BrushFilterModel.matches(it.name, searchQuery) }
+            if (visibleCustoms.isNotEmpty()) {
                 BrushListHeading(stringResource(R.string.brush_section_custom))
-                customBrushes.forEach { custom ->
+                visibleCustoms.forEach { custom ->
                     val isSelected = !isEraserActive && selectedCustomBrushId == custom.id
                     val base = getBrushDescriptor(custom.basePresetId)
                     var menuOpen by remember(custom.id) { mutableStateOf(false) }
+                    val cKey = BrushFilterModel.customKey(custom.id)
 
                     Box {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             BrushRowItem(
                                 name = custom.name,
                                 isSelected = isSelected,
-                                onClick = { onSelectCustomBrush(custom) },
+                                onClick = {
+                                    onRecordRecentBrush?.invoke(cKey)
+                                    onSelectCustomBrush(custom)
+                                },
                                 onLongClick = { menuOpen = true },
                                 modifier = Modifier.weight(1f),
                             ) { previewModifier ->
                                 BrushStrokePreview(base, custom.adjustment, strokeColor, previewModifier)
                             }
+                            if (onToggleFavoriteBrush != null) {
+                                BrushFavoriteButton(custom.name, cKey in favoriteBrushKeys) {
+                                    onToggleFavoriteBrush(cKey)
+                                }
+                            }
                             IconButton(onClick = { menuOpen = true }) {
                                 Icon(
                                     Icons.Default.MoreVert,
                                     contentDescription = stringResource(R.string.ux_brush_options, custom.name),
-                                    tint = EsquisseColors.StudioPaperDefault,
+                                    tint = colors.onSurface,
                                 )
                             }
                         }
@@ -442,7 +526,7 @@ fun BrushPopover(
                     }
                 }
                 HorizontalDivider(
-                    color = EsquisseColors.StudioBorder,
+                    color = colors.outlineVariant,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
@@ -505,17 +589,49 @@ fun BrushPopover(
             BrushListHeading(stringResource(R.string.brush_section_presets))
 
             val essentialRow: @Composable (BrushDescriptor) -> Unit = { brush ->
-                val isSelected = !isEraserActive && selectedCustomBrushId == null &&
-                    selectedExtendedBrushId == null && selectedBrushId == brush.id
-                val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
-                BrushRowItem(
-                    name = stringResource(brush.nameRes),
-                    isSelected = isSelected,
-                    onClick = { onSelectBrush(brush.id) },
-                    onEdit = { onEditPreset(brush) },
-                ) { previewModifier ->
-                    BrushStrokePreview(brush, adjustment, strokeColor, previewModifier)
+                val brushName = stringResource(brush.nameRes)
+                if (BrushFilterModel.matches(brushName, searchQuery)) {
+                    val isSelected = !isEraserActive && selectedCustomBrushId == null &&
+                        selectedExtendedBrushId == null && selectedBrushId == brush.id
+                    val adjustment = brushAdjustments[brush.id] ?: BrushAdjustment()
+                    val pKey = BrushFilterModel.presetKey(brush.id)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        BrushRowItem(
+                            name = brushName,
+                            isSelected = isSelected,
+                            onClick = {
+                                onRecordRecentBrush?.invoke(pKey)
+                                onSelectBrush(brush.id)
+                            },
+                            onEdit = { onEditPreset(brush) },
+                            modifier = Modifier.weight(1f),
+                        ) { previewModifier ->
+                            BrushStrokePreview(brush, adjustment, strokeColor, previewModifier)
+                        }
+                        if (onToggleFavoriteBrush != null) {
+                            BrushFavoriteButton(brushName, pKey in favoriteBrushKeys) {
+                                onToggleFavoriteBrush(pKey)
+                            }
+                        }
+                    }
                 }
+            }
+            val activeSections = sections.filter { familyFilter == null || it.family == familyFilter }
+            val anyMatch = visibleCustoms.isNotEmpty() || if (!byFamily) {
+                ALL_BRUSHES.any { BrushFilterModel.matches(stringResource(it.nameRes), searchQuery) }
+            } else {
+                activeSections.any { section ->
+                    section.essentials.any { BrushFilterModel.matches(stringResource(it.nameRes), searchQuery) } ||
+                        section.extended.any { BrushFilterModel.matches(stringResource(it.nameRes), searchQuery) }
+                }
+            }
+            if (!anyMatch && searchQuery.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.brush_search_empty),
+                    color = colors.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                )
             }
             if (!byFamily) {
                 val core = remember { ALL_BRUSHES.filter { it.id in BrushCatalog.CARNET_CORE_BRUSH_IDS } }
@@ -559,17 +675,38 @@ fun BrushPopover(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
-                sections.filter { familyFilter == null || it.family == familyFilter }.forEach { section ->
-                    BrushListHeading(stringResource(section.family.labelRes), colors.primary)
-                    section.essentials.forEach { essentialRow(it) }
-                    section.extended.forEach { preset ->
-                        ExtendedBrushRow(
-                            preset = preset,
-                            selected = !isEraserActive && selectedCustomBrushId == null && selectedExtendedBrushId == preset.id,
-                            strokeColor = strokeColor,
-                            onSelect = onSelectExtendedBrush,
-                            onEdit = onEditExtendedBrush,
-                        )
+                activeSections.forEach { section ->
+                    val matchingEssentials = section.essentials.filter {
+                        BrushFilterModel.matches(stringResource(it.nameRes), searchQuery)
+                    }
+                    val matchingExtended = section.extended.filter {
+                        BrushFilterModel.matches(stringResource(it.nameRes), searchQuery)
+                    }
+                    if (matchingEssentials.isNotEmpty() || matchingExtended.isNotEmpty()) {
+                        BrushListHeading(stringResource(section.family.labelRes), colors.primary)
+                        matchingEssentials.forEach { essentialRow(it) }
+                        matchingExtended.forEach { preset ->
+                            val eKey = BrushFilterModel.extendedKey(preset.id)
+                            val eName = stringResource(preset.nameRes)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                ExtendedBrushRow(
+                                    preset = preset,
+                                    selected = !isEraserActive && selectedCustomBrushId == null && selectedExtendedBrushId == preset.id,
+                                    strokeColor = strokeColor,
+                                    onSelect = {
+                                        onRecordRecentBrush?.invoke(eKey)
+                                        onSelectExtendedBrush(it)
+                                    },
+                                    onEdit = onEditExtendedBrush,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (onToggleFavoriteBrush != null) {
+                                    BrushFavoriteButton(eName, eKey in favoriteBrushKeys) {
+                                        onToggleFavoriteBrush(eKey)
+                                    }
+                                }
+                            }
+                        }
                     }
                     HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
                 }
@@ -598,6 +735,7 @@ private fun ExtendedBrushRow(
     strokeColor: Color,
     onSelect: (AtelierBrushPreset) -> Unit,
     onEdit: (AtelierBrushPreset) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val desc = remember(preset.id) { preset.toBrushDescriptor() }
     BrushRowItem(
@@ -606,6 +744,7 @@ private fun ExtendedBrushRow(
         badge = stringResource(R.string.brush_badge_atelier),
         onClick = { onSelect(preset) },
         onEdit = { onEdit(preset) },
+        modifier = modifier,
     ) { previewModifier ->
         BrushStrokePreview(desc, preset.adjustment, strokeColor, previewModifier)
     }
