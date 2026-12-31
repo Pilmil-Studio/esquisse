@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">色域蒙版</string>
+    <string name="gamut_mask_off">关闭</string>
+    <string name="gamut_mask_locked_short">已锁定</string>
+    <string name="gamut_mask_free_short">自由</string>
+    <string name="gamut_mask_rotation">旋转</string>
+    <string name="gamut_mask_lock">锁定色环</string>
+    <string name="gamut_mask_locked">已锁定</string>
+    <string name="gamut_preset_none">无</string>
+    <string name="gamut_preset_triad">三色组</string>
+    <string name="gamut_preset_band">色带</string>
+    <string name="gamut_preset_ysplit">Y形</string>
+    <string name="gamut_preset_diamond">菱形</string>
+    <string name="spectral_mixer_header">颜料混色器</string>
+    <string name="spectral_mixer_wells">色槽</string>
+    <string name="spectral_mixer_well_cd">色槽 %1$d，%2$s</string>
+    <string name="spectral_mixer_load">载入当前色</string>
+    <string name="spectral_mixer_strip">混色条</string>
+    <string name="spectral_mixer_ratio">比例</string>
+    <string name="spectral_mixer_apply">使用 %1$s</string>
+    <string name="brush_search_placeholder">搜索画笔</string>
+    <string name="brush_search_clear">清除搜索</string>
+    <string name="brush_search_empty">没有匹配的画笔。</string>
+    <string name="brush_section_favorites">收藏</string>
+    <string name="brush_section_recents">最近</string>
+    <string name="brush_favorite_add">固定 %1$s</string>
+    <string name="brush_favorite_remove">取消固定 %1$s</string>
+    <string name="brush_favorite_state_on">已固定</string>
+    <string name="brush_favorite_state_off">未固定</string>
+    <string name="selection_from_layer">选择像素</string>
+    <string name="puppet_warp_toggle">操控变形</string>
+    <string name="puppet_warp_remove_pin">移除图钉</string>
+    <string name="puppet_warp_reset">重置</string>
+    <string name="puppet_warp_nudge_left">图钉左移</string>
+    <string name="puppet_warp_nudge_up">图钉上移</string>
+    <string name="puppet_warp_nudge_down">图钉下移</string>
+    <string name="puppet_warp_nudge_right">图钉右移</string>
+    <string name="puppet_warp_pin_cd">图钉 %1$d / %2$d</string>
+    <string name="puppet_warp_empty">点击图层放置图钉。</string>
+</resources>

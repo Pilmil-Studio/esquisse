@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Masque de gamut</string>
+    <string name="gamut_mask_off">Inactif</string>
+    <string name="gamut_mask_locked_short">Verrouillé</string>
+    <string name="gamut_mask_free_short">Libre</string>
+    <string name="gamut_mask_rotation">Rotation</string>
+    <string name="gamut_mask_lock">Verrouiller</string>
+    <string name="gamut_mask_locked">Verrouillé</string>
+    <string name="gamut_preset_none">Aucun</string>
+    <string name="gamut_preset_triad">Triade</string>
+    <string name="gamut_preset_band">Bande</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Losange</string>
+    <string name="spectral_mixer_header">Mélangeur pigmentaire</string>
+    <string name="spectral_mixer_wells">Godets</string>
+    <string name="spectral_mixer_well_cd">Godet %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Charger teinte</string>
+    <string name="spectral_mixer_strip">Nuancier de mélange</string>
+    <string name="spectral_mixer_ratio">Proportion</string>
+    <string name="spectral_mixer_apply">Appliquer %1$s</string>
+    <string name="brush_search_placeholder">Rechercher une brosse</string>
+    <string name="brush_search_clear">Effacer la recherche</string>
+    <string name="brush_search_empty">Aucune brosse ne correspond à ce filtre.</string>
+    <string name="brush_section_favorites">Favoris</string>
+    <string name="brush_section_recents">Récentes</string>
+    <string name="brush_favorite_add">Épingler %1$s</string>
+    <string name="brush_favorite_remove">Retirer %1$s des favoris</string>
+    <string name="brush_favorite_state_on">Épinglée</string>
+    <string name="brush_favorite_state_off">Non épinglée</string>
+    <string name="selection_from_layer">Sélectionner pixels</string>
+    <string name="puppet_warp_toggle">Marionnette</string>
+    <string name="puppet_warp_remove_pin">Retirer épingle</string>
+    <string name="puppet_warp_reset">Réinitialiser</string>
+    <string name="puppet_warp_nudge_left">Déplacer l\'épingle à gauche</string>
+    <string name="puppet_warp_nudge_up">Déplacer l\'épingle en haut</string>
+    <string name="puppet_warp_nudge_down">Déplacer l\'épingle en bas</string>
+    <string name="puppet_warp_nudge_right">Déplacer l\'épingle à droite</string>
+    <string name="puppet_warp_pin_cd">Épingle %1$d sur %2$d</string>
+    <string name="puppet_warp_empty">Touchez le calque pour poser une épingle.</string>
+</resources>

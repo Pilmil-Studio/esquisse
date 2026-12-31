@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Маска гамуту</string>
+    <string name="gamut_mask_off">Вимкнено</string>
+    <string name="gamut_mask_locked_short">Заблоковано</string>
+    <string name="gamut_mask_free_short">Вільно</string>
+    <string name="gamut_mask_rotation">Обертання</string>
+    <string name="gamut_mask_lock">Заблокувати коло</string>
+    <string name="gamut_mask_locked">Заблоковано</string>
+    <string name="gamut_preset_none">Немає</string>
+    <string name="gamut_preset_triad">Тріада</string>
+    <string name="gamut_preset_band">Смуга</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Ромб</string>
+    <string name="spectral_mixer_header">Змішувач пігментів</string>
+    <string name="spectral_mixer_wells">Комірки</string>
+    <string name="spectral_mixer_well_cd">Комірка %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Завантажити колір</string>
+    <string name="spectral_mixer_strip">Смужка змішування</string>
+    <string name="spectral_mixer_ratio">Пропорція</string>
+    <string name="spectral_mixer_apply">Взяти %1$s</string>
+    <string name="brush_search_placeholder">Пошук пензлів</string>
+    <string name="brush_search_clear">Очистити пошук</string>
+    <string name="brush_search_empty">Жоден пензель не відповідає фільтру.</string>
+    <string name="brush_section_favorites">Вибрані</string>
+    <string name="brush_section_recents">Нещодавні</string>
+    <string name="brush_favorite_add">Закріпити %1$s</string>
+    <string name="brush_favorite_remove">Відкріпити %1$s</string>
+    <string name="brush_favorite_state_on">Закріплено</string>
+    <string name="brush_favorite_state_off">Не закріплено</string>
+    <string name="selection_from_layer">Виділити пікселі</string>
+    <string name="puppet_warp_toggle">Маріонетка</string>
+    <string name="puppet_warp_remove_pin">Прибрати шпильку</string>
+    <string name="puppet_warp_reset">Скинути</string>
+    <string name="puppet_warp_nudge_left">Зсунути шпильку ліворуч</string>
+    <string name="puppet_warp_nudge_up">Зсунути шпильку вгору</string>
+    <string name="puppet_warp_nudge_down">Зсунути шпильку вниз</string>
+    <string name="puppet_warp_nudge_right">Зсунути шпильку праворуч</string>
+    <string name="puppet_warp_pin_cd">Шпилька %1$d з %2$d</string>
+    <string name="puppet_warp_empty">Торкніться шару, щоб поставити шпильку.</string>
+</resources>

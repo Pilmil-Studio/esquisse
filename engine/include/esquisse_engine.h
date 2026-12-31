@@ -413,6 +413,9 @@ int  es_stroke_shape_state(es_engine* e);
 int  es_selection_lasso(es_engine* e, const float* xy, int n_points, int mode);
 int  es_selection_magic_wand(es_engine* e, float cx, float cy, float tolerance,
                              int gap_px, int reference_all, int mode);
+/* Sélectionne les pixels opaques (alpha >= 128) du calque (layer_id <= 0 : calque actif), masque et projection
+   raster inclus. mode : 0 remplacer, 1 ajouter, 2 retirer. Calque vide : ES_ERR_STATE. */
+int  es_selection_from_layer_alpha(es_engine* e, int layer_id, int mode);
 int  es_selection_feather(es_engine* e, float radius_px);
 int  es_selection_all(es_engine* e);
 int  es_selection_invert(es_engine* e);                      /* sans sélection : sélection vide */

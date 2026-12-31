@@ -153,6 +153,8 @@ class AtelierActions(
     val onImportSvgLayer: () -> Unit = {},
     /** Ouvre l'éditeur de courbes Bézier sur un calque vectoriel et referme le popover. */
     val onEditVector: (layerId: Int) -> Unit = {},
+    /** Sélectionne les pixels opaques (alpha >= 128) du calque donné et active le mode Sélection. */
+    val onSelectLayerPixels: (layerId: Int) -> Unit = {},
 )
 
 /**
@@ -236,6 +238,7 @@ fun AtelierPopover(
                         controller = controller,
                         capabilities = capabilities,
                         onEditVector = actions.onEditVector,
+                        onSelectLayerPixels = actions.onSelectLayerPixels,
                     )
                     AtelierTab.TOOLS -> ToolsTab(
                         controller = controller,
@@ -342,6 +345,7 @@ private fun LayersTab(
     controller: AtelierController,
     capabilities: AtelierCapabilities?,
     onEditVector: (Int) -> Unit = {},
+    onSelectLayerPixels: (Int) -> Unit = {},
 ) {
     val nodes = controller.nodes
     val fullDisplay = controller.layers.asReversed()
@@ -656,6 +660,7 @@ private fun LayersTab(
                             },
                             onEditVector = if (layer.isVector) ({ onEditVector(layer.id) }) else null,
                             onRasterizeVector = if (layer.isVector) ({ controller.rasterizeVectorLayer(layer.id) }) else null,
+                            onSelectPixels = { onSelectLayerPixels(layer.id) },
                             onDelete = { toDelete = layer },
                         )
                     }
@@ -1771,6 +1776,7 @@ private fun LayerDetails(
     studioActions: @Composable () -> Unit,
     onEditVector: (() -> Unit)? = null,
     onRasterizeVector: (() -> Unit)? = null,
+    onSelectPixels: (() -> Unit)? = null,
     onDelete: () -> Unit,
     locked: Boolean = false,
     onToggleLock: () -> Unit = {},
@@ -1902,6 +1908,9 @@ private fun LayerDetails(
             AtelierChip(stringResource(R.string.layer_duplicate), false, onClick = onDuplicate)
             if (canMergeDown) {
                 AtelierChip(stringResource(R.string.layer_merge_down), false, onClick = onMergeDown)
+            }
+            if (onSelectPixels != null) {
+                AtelierChip(stringResource(R.string.selection_from_layer), false, onClick = onSelectPixels)
             }
             AtelierChoiceChip(stringResource(R.string.layer_reference), isReference, onClick = onToggleReference)
         }

@@ -53,9 +53,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -72,6 +76,8 @@ import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.color.BuiltInPalettes
 import fr.pilmil.esquisse.color.ColorMath
+import fr.pilmil.esquisse.color.GamutMask
+import fr.pilmil.esquisse.color.GamutMaskSpec
 import fr.pilmil.esquisse.color.HarmonyMode
 import fr.pilmil.esquisse.color.UserPalette
 import kotlin.math.atan2
@@ -119,6 +125,7 @@ fun ColorPopover(
     userPalettes: List<UserPalette> = emptyList(),
     paletteActions: UserPaletteActions? = null,
     hasDeletedPaletteToUndo: Boolean = false,
+    initialGamutMask: GamutMaskSpec = GamutMaskSpec(),
 ) {
     var hsv by remember(currentColorArgb) { mutableStateOf(ColorMath.argbToHsv(currentColorArgb)) }
     var compare by remember { mutableStateOf(ColorCompare(previousColorArgb, currentColorArgb)) }
@@ -142,6 +149,23 @@ fun ColorPopover(
     val shownRecents = remember(recentColors) { RecentSwatches.display(recentColors) }
     var harmonyMode by remember { mutableStateOf(HarmonyMode.NONE) }
     var activePaletteIdx by remember { mutableIntStateOf(0) }
+    var gamutMask by remember { mutableStateOf(initialGamutMask) }
+    var mixerWells by remember {
+        mutableStateOf(
+            listOf(
+                0xFF1B4F9C.toInt(),
+                0xFFF2D024.toInt(),
+                0xFFB52B27.toInt(),
+                0xFF6E472B.toInt(),
+            ),
+        )
+    }
+    var mixerLeftIdx by remember { mutableIntStateOf(0) }
+    var mixerRightIdx by remember { mutableIntStateOf(1) }
+    var mixerRatio by remember { mutableStateOf(0.5f) }
+    val clampIfLocked: (Float, Float) -> Pair<Float, Float> = { h, s ->
+        if (gamutMask.isActive && gamutMask.locked) GamutMask.clampToGamut(gamutMask, h, s) else h to s
+    }
 
     val hueWheelColors = remember {
         listOf(
@@ -229,11 +253,13 @@ fun ColorPopover(
                 ).map { step ->
                     CustomAccessibilityAction(stringResource(step.label)) {
                         val next = step.applyTo(hsv.h, hsv.s, hsv.v)
-                        hsv = hsv.copy(h = next.first, s = next.second, v = next.third)
-                        commit(ColorMath.hsvToArgb(next.first, next.second, next.third))
+                        val (clampedH, clampedS) = clampIfLocked(next.first, next.second)
+                        hsv = hsv.copy(h = clampedH, s = clampedS, v = next.third)
+                        commit(ColorMath.hsvToArgb(clampedH, clampedS, next.third))
                         true
                     }
                 }
+                val maskAccentColor = MaterialTheme.colorScheme.primary
                 Canvas(
                     modifier = Modifier
                         .size(220.dp)
@@ -242,7 +268,7 @@ fun ColorPopover(
                             stateDescription = hexText
                             customActions = adjustments
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(gamutMask) {
                             detectTapGestures { offset ->
                                 val w = size.width.toFloat()
                                 val h = size.height.toFloat()
@@ -256,20 +282,21 @@ fun ColorPopover(
 
                                 if (dist >= innerR - 6f && dist <= outerR + 8f) {
                                     val angle = Math.toDegrees(atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble())).toFloat()
-                                    val newHue = ColorMath.normalizeHue(angle)
-                                    hsv = hsv.copy(h = newHue)
-                                    commit(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
+                                    val (clampedH, clampedS) = clampIfLocked(ColorMath.normalizeHue(angle), hsv.s)
+                                    hsv = hsv.copy(h = clampedH, s = clampedS)
+                                    commit(ColorMath.hsvToArgb(clampedH, clampedS, hsv.v))
                                 } else if (offset.x in (cx - sqHalf)..(cx + sqHalf) &&
                                     offset.y in (cy - sqHalf)..(cy + sqHalf)
                                 ) {
                                     val s = ((offset.x - (cx - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                     val v = (1f - (offset.y - (cy - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
-                                    hsv = hsv.copy(s = s, v = v)
-                                    commit(ColorMath.hsvToArgb(hsv.h, s, v))
+                                    val (clampedH, clampedS) = clampIfLocked(hsv.h, s)
+                                    hsv = hsv.copy(h = clampedH, s = clampedS, v = v)
+                                    commit(ColorMath.hsvToArgb(clampedH, clampedS, v))
                                 }
                             }
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(gamutMask) {
                             detectDragGestures(
                                 onDragStart = { offset ->
                                     val w = size.width.toFloat()
@@ -300,15 +327,16 @@ fun ColorPopover(
                                             val angle = Math.toDegrees(
                                                 atan2((change.position.y - cy).toDouble(), (change.position.x - cx).toDouble()),
                                             ).toFloat()
-                                            val newHue = ColorMath.normalizeHue(angle)
-                                            hsv = hsv.copy(h = newHue)
-                                            preview(ColorMath.hsvToArgb(newHue, hsv.s, hsv.v))
+                                            val (clampedH, clampedS) = clampIfLocked(ColorMath.normalizeHue(angle), hsv.s)
+                                            hsv = hsv.copy(h = clampedH, s = clampedS)
+                                            preview(ColorMath.hsvToArgb(clampedH, clampedS, hsv.v))
                                         }
                                         DragTarget.SQUARE -> {
                                             val s = ((change.position.x - (cx - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
                                             val v = (1f - (change.position.y - (cy - sqHalf)) / (2f * sqHalf)).coerceIn(0f, 1f)
-                                            hsv = hsv.copy(s = s, v = v)
-                                            preview(ColorMath.hsvToArgb(hsv.h, s, v))
+                                            val (clampedH, clampedS) = clampIfLocked(hsv.h, s)
+                                            hsv = hsv.copy(h = clampedH, s = clampedS, v = v)
+                                            preview(ColorMath.hsvToArgb(clampedH, clampedS, v))
                                         }
                                         null -> Unit
                                     }
@@ -354,6 +382,31 @@ fun ColorPopover(
                         topLeft = sqTopLeft,
                         size = sqSize,
                     )
+
+                    // Masque de gamme chromatique (polygone verrouillable / Krita & James Gurney)
+                    if (gamutMask.isActive) {
+                        val gamutPts = GamutMask.polygonPoints(gamutMask)
+                            .map { GamutMask.toCanvas(it, cx, cy, midR) }
+                        if (gamutPts.size >= 3) {
+                            val maskPath = Path().apply {
+                                moveTo(gamutPts[0].x, gamutPts[0].y)
+                                for (i in 1 until gamutPts.size) lineTo(gamutPts[i].x, gamutPts[i].y)
+                                close()
+                            }
+                            clipPath(maskPath, clipOp = ClipOp.Difference) {
+                                drawCircle(
+                                    color = Color(0x99111110),
+                                    radius = outerR,
+                                    center = Offset(cx, cy),
+                                )
+                            }
+                            drawPath(
+                                path = maskPath,
+                                color = maskAccentColor,
+                                style = Stroke(width = 2.dp.toPx()),
+                            )
+                        }
+                    }
 
                     // Masque de gamme chromatique superposé sur l'anneau
                     val pts = ColorMath.harmonyPoints(cx, cy, midR, hsv.h, harmonyMode)
@@ -425,6 +478,43 @@ fun ColorPopover(
                     }
                 }
             }
+
+            GamutMaskSection(
+                spec = gamutMask,
+                onSpecChange = { next ->
+                    gamutMask = next
+                    if (next.isActive && next.locked) {
+                        val (ch, cs) = GamutMask.clampToGamut(next, hsv.h, hsv.s)
+                        hsv = hsv.copy(h = ch, s = cs)
+                        commit(ColorMath.hsvToArgb(ch, cs, hsv.v))
+                    }
+                },
+            )
+
+            SpectralMixerSection(
+                activeColorArgb = currentColorArgb,
+                wells = mixerWells,
+                leftWellIdx = mixerLeftIdx,
+                rightWellIdx = mixerRightIdx,
+                ratio = mixerRatio,
+                onSelectWell = { idx, loadActive ->
+                    if (loadActive) {
+                        mixerWells = mixerWells.toMutableList().also { it[mixerLeftIdx] = currentColorArgb }
+                    } else if (idx != mixerLeftIdx && idx != mixerRightIdx) {
+                        mixerRightIdx = mixerLeftIdx
+                        mixerLeftIdx = idx
+                    } else {
+                        val tmp = mixerLeftIdx
+                        mixerLeftIdx = mixerRightIdx
+                        mixerRightIdx = tmp
+                    }
+                },
+                onRatioChange = { mixerRatio = it },
+                onPickMixed = { argb ->
+                    hsv = ColorMath.argbToHsv(argb)
+                    commit(argb)
+                },
+            )
 
             // 4 palettes prêtes à l'emploi
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

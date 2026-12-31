@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">색역 마스크</string>
+    <string name="gamut_mask_off">꺼짐</string>
+    <string name="gamut_mask_locked_short">잠김</string>
+    <string name="gamut_mask_free_short">자유</string>
+    <string name="gamut_mask_rotation">회전</string>
+    <string name="gamut_mask_lock">색상환 잠금</string>
+    <string name="gamut_mask_locked">잠김</string>
+    <string name="gamut_preset_none">없음</string>
+    <string name="gamut_preset_triad">삼원색</string>
+    <string name="gamut_preset_band">띠</string>
+    <string name="gamut_preset_ysplit">Y형</string>
+    <string name="gamut_preset_diamond">마름모</string>
+    <string name="spectral_mixer_header">안료 혼합기</string>
+    <string name="spectral_mixer_wells">팔레트 칸</string>
+    <string name="spectral_mixer_well_cd">칸 %1$d, %2$s</string>
+    <string name="spectral_mixer_load">현재색 담기</string>
+    <string name="spectral_mixer_strip">혼색 띠</string>
+    <string name="spectral_mixer_ratio">비율</string>
+    <string name="spectral_mixer_apply">%1$s 적용</string>
+    <string name="brush_search_placeholder">브러시 검색</string>
+    <string name="brush_search_clear">검색 지우기</string>
+    <string name="brush_search_empty">조건에 맞는 브러시가 없습니다.</string>
+    <string name="brush_section_favorites">즐겨찾기</string>
+    <string name="brush_section_recents">최근</string>
+    <string name="brush_favorite_add">%1$s 고정</string>
+    <string name="brush_favorite_remove">%1$s 고정 해제</string>
+    <string name="brush_favorite_state_on">고정됨</string>
+    <string name="brush_favorite_state_off">고정 안 됨</string>
+    <string name="selection_from_layer">픽셀 선택</string>
+    <string name="puppet_warp_toggle">퍼펫</string>
+    <string name="puppet_warp_remove_pin">핀 삭제</string>
+    <string name="puppet_warp_reset">초기화</string>
+    <string name="puppet_warp_nudge_left">핀 왼쪽 이동</string>
+    <string name="puppet_warp_nudge_up">핀 위쪽 이동</string>
+    <string name="puppet_warp_nudge_down">핀 아래쪽 이동</string>
+    <string name="puppet_warp_nudge_right">핀 오른쪽 이동</string>
+    <string name="puppet_warp_pin_cd">핀 %1$d / %2$d</string>
+    <string name="puppet_warp_empty">레이어를 탭해 핀을 배치하세요.</string>
+</resources>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Maschera gamut</string>
+    <string name="gamut_mask_off">Disattiva</string>
+    <string name="gamut_mask_locked_short">Bloccata</string>
+    <string name="gamut_mask_free_short">Libera</string>
+    <string name="gamut_mask_rotation">Rotazione</string>
+    <string name="gamut_mask_lock">Blocca ruota</string>
+    <string name="gamut_mask_locked">Bloccata</string>
+    <string name="gamut_preset_none">Nessuna</string>
+    <string name="gamut_preset_triad">Triade</string>
+    <string name="gamut_preset_band">Banda</string>
+    <string name="gamut_preset_ysplit">Y</string>
+    <string name="gamut_preset_diamond">Rombo</string>
+    <string name="spectral_mixer_header">Miscelatore pigmenti</string>
+    <string name="spectral_mixer_wells">Vaschette</string>
+    <string name="spectral_mixer_well_cd">Vaschetta %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Carica attiva</string>
+    <string name="spectral_mixer_strip">Striscia miscela</string>
+    <string name="spectral_mixer_ratio">Rapporto</string>
+    <string name="spectral_mixer_apply">Usa %1$s</string>
+    <string name="brush_search_placeholder">Cerca pennelli</string>
+    <string name="brush_search_clear">Cancella ricerca</string>
+    <string name="brush_search_empty">Nessun pennello corrisponde al filtro.</string>
+    <string name="brush_section_favorites">Preferiti</string>
+    <string name="brush_section_recents">Recenti</string>
+    <string name="brush_favorite_add">Fissa %1$s</string>
+    <string name="brush_favorite_remove">Rimuovi %1$s</string>
+    <string name="brush_favorite_state_on">Fissato</string>
+    <string name="brush_favorite_state_off">Non fissato</string>
+    <string name="selection_from_layer">Seleziona pixel</string>
+    <string name="puppet_warp_toggle">Marionetta</string>
+    <string name="puppet_warp_remove_pin">Rimuovi spillo</string>
+    <string name="puppet_warp_reset">Reimposta</string>
+    <string name="puppet_warp_nudge_left">Sposta spillo a sinistra</string>
+    <string name="puppet_warp_nudge_up">Sposta spillo in alto</string>
+    <string name="puppet_warp_nudge_down">Sposta spillo in basso</string>
+    <string name="puppet_warp_nudge_right">Sposta spillo a destra</string>
+    <string name="puppet_warp_pin_cd">Spillo %1$d di %2$d</string>
+    <string name="puppet_warp_empty">Tocca il livello per aggiungere uno spillo.</string>
+</resources>

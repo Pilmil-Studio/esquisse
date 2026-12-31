@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">Farbraum-Maske</string>
+    <string name="gamut_mask_off">Aus</string>
+    <string name="gamut_mask_locked_short">Gesperrt</string>
+    <string name="gamut_mask_free_short">Frei</string>
+    <string name="gamut_mask_rotation">Drehung</string>
+    <string name="gamut_mask_lock">Rad sperren</string>
+    <string name="gamut_mask_locked">Gesperrt</string>
+    <string name="gamut_preset_none">Keine</string>
+    <string name="gamut_preset_triad">Triade</string>
+    <string name="gamut_preset_band">Band</string>
+    <string name="gamut_preset_ysplit">Y-Form</string>
+    <string name="gamut_preset_diamond">Raute</string>
+    <string name="spectral_mixer_header">Pigmentmischer</string>
+    <string name="spectral_mixer_wells">Näpfchen</string>
+    <string name="spectral_mixer_well_cd">Näpfchen %1$d, %2$s</string>
+    <string name="spectral_mixer_load">Farbe laden</string>
+    <string name="spectral_mixer_strip">Mischstreifen</string>
+    <string name="spectral_mixer_ratio">Anteil</string>
+    <string name="spectral_mixer_apply">%1$s nutzen</string>
+    <string name="brush_search_placeholder">Pinsel suchen</string>
+    <string name="brush_search_clear">Suche löschen</string>
+    <string name="brush_search_empty">Kein Pinsel passt zu diesem Filter.</string>
+    <string name="brush_section_favorites">Favoriten</string>
+    <string name="brush_section_recents">Zuletzt</string>
+    <string name="brush_favorite_add">%1$s anheften</string>
+    <string name="brush_favorite_remove">%1$s lösen</string>
+    <string name="brush_favorite_state_on">Angeheftet</string>
+    <string name="brush_favorite_state_off">Nicht angeheftet</string>
+    <string name="selection_from_layer">Pixel wählen</string>
+    <string name="puppet_warp_toggle">Marionette</string>
+    <string name="puppet_warp_remove_pin">Pin entfernen</string>
+    <string name="puppet_warp_reset">Zurücksetzen</string>
+    <string name="puppet_warp_nudge_left">Pin nach links</string>
+    <string name="puppet_warp_nudge_up">Pin nach oben</string>
+    <string name="puppet_warp_nudge_down">Pin nach unten</string>
+    <string name="puppet_warp_nudge_right">Pin nach rechts</string>
+    <string name="puppet_warp_pin_cd">Pin %1$d von %2$d</string>
+    <string name="puppet_warp_empty">Tippen, um einen Pin zu setzen.</string>
+</resources>

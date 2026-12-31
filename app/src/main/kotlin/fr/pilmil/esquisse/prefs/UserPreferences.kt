@@ -230,6 +230,8 @@ data class UserPrefsData(
     val brushAdjustments: Map<Int, BrushAdjustment> = emptyMap(),
     val activeCustomBrushId: String? = null,
     val eraserVariantId: Int = EsquisseConstants.BRUSH_ERASER,
+    val favoriteBrushes: Set<String> = emptySet(),
+    val recentBrushes: List<String> = emptyList(),
     val quickMenuSlots: List<QuickMenuAction> = QuickMenuAction.DEFAULT_SLOTS,
     /** Bulles d'astuce déjà vues (chacune ne s'affiche qu'une fois). */
     val seenTips: Set<String> = emptySet(),
@@ -401,6 +403,11 @@ class UserPreferencesStore(context: Context) {
             brushAdjustments = UserPrefsData.decodeBrushAdjustments(prefs[KEY_BRUSH_ADJUSTMENTS]),
             activeCustomBrushId = prefs[KEY_ACTIVE_CUSTOM_BRUSH_ID]?.takeIf { it.isNotBlank() },
             eraserVariantId = prefs[KEY_ERASER_VARIANT_ID] ?: EsquisseConstants.BRUSH_ERASER,
+            favoriteBrushes = fr.pilmil.esquisse.brush.BrushFilterModel
+                .decodeKeys(prefs[KEY_FAVORITE_BRUSHES], fr.pilmil.esquisse.brush.BrushFilterModel.MAX_FAVORITES)
+                .toSet(),
+            recentBrushes = fr.pilmil.esquisse.brush.BrushFilterModel
+                .decodeKeys(prefs[KEY_RECENT_BRUSHES], fr.pilmil.esquisse.brush.BrushFilterModel.MAX_RECENTS),
             quickMenuSlots = QuickMenuAction.decodeSlots(prefs[KEY_QUICK_MENU_SLOTS]),
             sliderDock = prefs[KEY_SLIDER_DOCK],
             seenTips = prefs[KEY_SEEN_TIPS]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
@@ -595,6 +602,25 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun toggleFavoriteBrush(key: String) {
+        dataStore.edit { prefs ->
+            val current = fr.pilmil.esquisse.brush.BrushFilterModel
+                .decodeKeys(prefs[KEY_FAVORITE_BRUSHES], fr.pilmil.esquisse.brush.BrushFilterModel.MAX_FAVORITES)
+                .toSet()
+            val updated = fr.pilmil.esquisse.brush.BrushFilterModel.toggleFavorite(current, key)
+            prefs[KEY_FAVORITE_BRUSHES] = fr.pilmil.esquisse.brush.BrushFilterModel.encodeKeys(updated)
+        }
+    }
+
+    suspend fun recordRecentBrush(key: String) {
+        dataStore.edit { prefs ->
+            val current = fr.pilmil.esquisse.brush.BrushFilterModel
+                .decodeKeys(prefs[KEY_RECENT_BRUSHES], fr.pilmil.esquisse.brush.BrushFilterModel.MAX_RECENTS)
+            val updated = fr.pilmil.esquisse.brush.BrushFilterModel.recordRecent(current, key)
+            prefs[KEY_RECENT_BRUSHES] = fr.pilmil.esquisse.brush.BrushFilterModel.encodeKeys(updated)
+        }
+    }
+
     suspend fun setBrushSize(brushId: Int, sizePx: Float) {
         dataStore.edit { prefs ->
             val current = UserPrefsData.decodeBrushFloats(prefs[KEY_BRUSH_SIZES]).toMutableMap()
@@ -730,6 +756,8 @@ class UserPreferencesStore(context: Context) {
         val KEY_BRUSH_ADJUSTMENTS = stringPreferencesKey("brush_adjustments")
         val KEY_ACTIVE_CUSTOM_BRUSH_ID = stringPreferencesKey("active_custom_brush_id")
         val KEY_ERASER_VARIANT_ID = intPreferencesKey("eraser_variant_id")
+        val KEY_FAVORITE_BRUSHES = stringPreferencesKey("favorite_brushes")
+        val KEY_RECENT_BRUSHES = stringPreferencesKey("recent_brushes")
         val KEY_QUICK_MENU_SLOTS = stringPreferencesKey("quick_menu_slots")
         val KEY_QUICK_MENU_TIP_ENABLED = booleanPreferencesKey("quick_menu_tip_enabled")
         val KEY_SEEN_TIPS = stringPreferencesKey("seen_tips")

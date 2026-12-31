@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -69,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -246,10 +248,35 @@ fun SelectionOverlay(
                         }
                     }
                     drawPath(gridPath, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
-                    drawPath(gridPath, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
-                    val indices = if (controller.quadMode) intArrayOf(0, 2, 6, 8) else intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8)
-                    for (i in indices) {
-                        drawHandle(project(pts[2 * i], pts[2 * i + 1]), 8.dp.toPx())
+                    drawPath(
+                        gridPath,
+                        if (controller.puppetMode) EsquisseColors.StudioAccent.copy(alpha = 0.55f) else EsquisseColors.StudioAccent,
+                        style = Stroke(2.dp.toPx()),
+                    )
+                    if (controller.puppetMode) {
+                        val selectedId = controller.selectedPuppetPinId
+                        for (pin in controller.puppetPins) {
+                            val srcP = project(pin.srcX, pin.srcY)
+                            val dstP = project(pin.dstX, pin.dstY)
+                            if (pin.srcX != pin.dstX || pin.srcY != pin.dstY) {
+                                drawCircle(Color.White.copy(alpha = 0.8f), 3.dp.toPx(), srcP)
+                                drawLine(EsquisseColors.StudioAccent, srcP, dstP, strokeWidth = 1.5.dp.toPx())
+                            }
+                            val selected = pin.id == selectedId
+                            val r = if (selected) 10.dp.toPx() else 7.dp.toPx()
+                            if (selected) {
+                                drawCircle(Color.White, r + 4.dp.toPx(), dstP, style = Stroke(2.dp.toPx()))
+                                drawCircle(EsquisseColors.StudioAccent, r, dstP)
+                                drawCircle(Color.White, r, dstP, style = Stroke(2.dp.toPx()))
+                            } else {
+                                drawHandle(dstP, r)
+                            }
+                        }
+                    } else {
+                        val indices = if (controller.quadMode) intArrayOf(0, 2, 6, 8) else intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8)
+                        for (i in indices) {
+                            drawHandle(project(pts[2 * i], pts[2 * i + 1]), 8.dp.toPx())
+                        }
                     }
                 } else {
                     val corners = FloatArray(8)
@@ -539,14 +566,107 @@ fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier)
             BarButton(
                 Icons.Default.GridOn,
                 stringResource(R.string.xf_mesh),
-                highlighted = controller.meshMode && !controller.quadMode,
+                highlighted = controller.meshMode && !controller.quadMode && !controller.puppetMode,
                 description = stringResource(R.string.xf_mesh_cd),
             ) { controller.toggleMeshMode() }
+            BarButton(
+                Icons.Default.CenterFocusStrong,
+                stringResource(R.string.puppet_warp_toggle),
+                highlighted = controller.puppetMode,
+                description = stringResource(R.string.puppet_warp_toggle),
+            ) { controller.togglePuppetMode() }
             BarButton(Icons.Default.Close, stringResource(R.string.action_cancel)) { controller.cancelTransform() }
             BarButton(Icons.Default.Check, stringResource(R.string.xf_apply), highlighted = true) {
                 controller.commitTransform()
             }
         }
+        if (controller.puppetMode) {
+            PuppetWarpControls(controller)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PuppetWarpControls(controller: SelectionController) {
+    val pins = controller.puppetPins
+    val selectedId = controller.selectedPuppetPinId
+    val selectedIndex = pins.indexOfFirst { it.id == selectedId }
+    val stepPx = 10f
+    HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StudioBorder)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = if (pins.isEmpty()) {
+                stringResource(R.string.puppet_warp_empty)
+            } else {
+                stringResource(R.string.puppet_warp_pin_cd, (selectedIndex + 1).coerceAtLeast(1), pins.size)
+            },
+            color = EsquisseColors.StudioPaperDefault,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val canNudge = selectedIndex >= 0
+            PuppetStepButton("←", stringResource(R.string.puppet_warp_nudge_left), canNudge) {
+                controller.nudgeSelectedPuppetPin(-stepPx, 0f)
+            }
+            PuppetStepButton("↑", stringResource(R.string.puppet_warp_nudge_up), canNudge) {
+                controller.nudgeSelectedPuppetPin(0f, -stepPx)
+            }
+            PuppetStepButton("↓", stringResource(R.string.puppet_warp_nudge_down), canNudge) {
+                controller.nudgeSelectedPuppetPin(0f, stepPx)
+            }
+            PuppetStepButton("→", stringResource(R.string.puppet_warp_nudge_right), canNudge) {
+                controller.nudgeSelectedPuppetPin(stepPx, 0f)
+            }
+            AtelierChip(
+                stringResource(R.string.puppet_warp_remove_pin),
+                false,
+                enabled = canNudge,
+                onClick = { controller.removeSelectedPuppetPin() },
+            )
+            AtelierChip(
+                stringResource(R.string.puppet_warp_reset),
+                false,
+                enabled = pins.isNotEmpty(),
+                onClick = { controller.resetPuppetPins() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PuppetStepButton(
+    glyph: String,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (enabled) EsquisseColors.StudioBorder else EsquisseColors.StudioBorder.copy(alpha = 0.4f)
+    val contentColor = if (enabled) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = description },
+    ) {
+        Text(
+            text = glyph,
+            color = contentColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 16.sp,
+        )
     }
 }
 

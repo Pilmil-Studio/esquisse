@@ -603,6 +603,10 @@ class EsquisseEngine(
         nativeSelectionMagicWand(it, cx, cy, tolerance, gapPx, if (referenceAll) 1 else 0, mode)
     }
 
+    override fun selectionFromLayerAlpha(layerId: Int, mode: Int): Int = callInt {
+        nativeSelectionFromLayerAlpha(it, layerId, mode)
+    }
+
     override fun selectionFeather(radiusPx: Float): Int =
         callInt { nativeSelectionFeather(it, radiusPx) }
 
@@ -1678,6 +1682,7 @@ class EsquisseEngine(
         referenceAll: Int,
         mode: Int,
     ): Int
+    private external fun nativeSelectionFromLayerAlpha(handle: Long, layerId: Int, mode: Int): Int
     private external fun nativeSelectionFeather(handle: Long, radiusPx: Float): Int
     private external fun nativeSelectionAll(handle: Long): Int
     private external fun nativeSelectionInvert(handle: Long): Int

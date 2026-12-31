@@ -253,6 +253,8 @@ data class SketchCallbacks(
     val onColorDropToleranceChange: (Float) -> Unit = {},
     val onShowHoverCursorChange: (Boolean) -> Unit = {},
     val onSizePresetsChange: (List<Float>) -> Unit = {},
+    val onToggleFavoriteBrush: (String) -> Unit = {},
+    val onRecordRecentBrush: (String) -> Unit = {},
 )
 
 /**
@@ -1740,6 +1742,10 @@ private fun SketchScreenContent(
                         onOpenColors = { activePopover = ActivePopover.COLOR },
                         customBrushes = customBrushes,
                         brushAdjustments = localBrushAdjustments,
+                        favoriteBrushKeys = preferences.favoriteBrushes,
+                        recentBrushKeys = preferences.recentBrushes,
+                        onToggleFavoriteBrush = callbacks.onToggleFavoriteBrush,
+                        onRecordRecentBrush = callbacks.onRecordRecentBrush,
                         onSelectBrush = { brushId ->
                             activeCustomBrushId = null
                             activeExtendedBrushId = null

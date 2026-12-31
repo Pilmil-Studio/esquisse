@@ -156,6 +156,7 @@ public:
     // --- Sélection et transformation (v3, voir esquisse_engine.h) ---
     int selectionLasso(const float* xy, int nPoints, int mode);
     int selectionMagicWand(float cx, float cy, float tolerance, int gapPx, bool referenceAll, int mode);
+    int selectionFromLayerAlpha(int layerId, int mode);
     int selectionFeather(float radiusPx);
     int selectionExpand(float deltaPx);
     int selectionAll();

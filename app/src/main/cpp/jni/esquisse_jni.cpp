@@ -1926,6 +1926,13 @@ ES_JNI(jint, nativeSelectionMagicWand)(
     return e != nullptr ? es_selection_magic_wand(e, cx, cy, tolerance, gapPx, referenceAll, mode) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeSelectionFromLayerAlpha)(
+    JNIEnv*, jobject, jlong handle, jint layerId, jint mode
+) {
+    es_engine* e = engineOf(handle);
+    return e != nullptr ? es_selection_from_layer_alpha(e, layerId, mode) : ES_ERR_ARGUMENT;
+}
+
 ES_JNI(jint, nativeSelectionFeather)(JNIEnv*, jobject, jlong handle, jfloat radiusPx) {
     es_engine* e = engineOf(handle);
     return e != nullptr ? es_selection_feather(e, radiusPx) : ES_ERR_ARGUMENT;

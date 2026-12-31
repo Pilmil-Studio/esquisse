@@ -16,6 +16,8 @@ interface SelectionEngine {
         mode: Int,
     ): Int
 
+    fun selectionFromLayerAlpha(layerId: Int, mode: Int): Int
+
     fun selectionFeather(radiusPx: Float): Int
     fun selectionExpand(deltaPx: Float): Int
     fun selectionAll(): Int

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gamut_mask_header">色域マスク</string>
+    <string name="gamut_mask_off">オフ</string>
+    <string name="gamut_mask_locked_short">固定</string>
+    <string name="gamut_mask_free_short">自由</string>
+    <string name="gamut_mask_rotation">回転</string>
+    <string name="gamut_mask_lock">輪を固定</string>
+    <string name="gamut_mask_locked">固定中</string>
+    <string name="gamut_preset_none">なし</string>
+    <string name="gamut_preset_triad">トライアド</string>
+    <string name="gamut_preset_band">帯</string>
+    <string name="gamut_preset_ysplit">Y字</string>
+    <string name="gamut_preset_diamond">ひし形</string>
+    <string name="spectral_mixer_header">顔料ミキサー</string>
+    <string name="spectral_mixer_wells">絵具皿</string>
+    <string name="spectral_mixer_well_cd">皿 %1$d、%2$s</string>
+    <string name="spectral_mixer_load">現在色を入</string>
+    <string name="spectral_mixer_strip">混色帯</string>
+    <string name="spectral_mixer_ratio">比率</string>
+    <string name="spectral_mixer_apply">%1$s を使う</string>
+    <string name="brush_search_placeholder">ブラシを検索</string>
+    <string name="brush_search_clear">検索を消去</string>
+    <string name="brush_search_empty">条件に合うブラシがありません。</string>
+    <string name="brush_section_favorites">お気に入り</string>
+    <string name="brush_section_recents">最近</string>
+    <string name="brush_favorite_add">%1$s を固定</string>
+    <string name="brush_favorite_remove">%1$s を解除</string>
+    <string name="brush_favorite_state_on">固定済み</string>
+    <string name="brush_favorite_state_off">未固定</string>
+    <string name="selection_from_layer">不透明選択</string>
+    <string name="puppet_warp_toggle">パペット</string>
+    <string name="puppet_warp_remove_pin">ピン削除</string>
+    <string name="puppet_warp_reset">初期化</string>
+    <string name="puppet_warp_nudge_left">ピンを左へ</string>
+    <string name="puppet_warp_nudge_up">ピンを上へ</string>
+    <string name="puppet_warp_nudge_down">ピンを下へ</string>
+    <string name="puppet_warp_nudge_right">ピンを右へ</string>
+    <string name="puppet_warp_pin_cd">ピン %1$d / %2$d</string>
+    <string name="puppet_warp_empty">タップしてピンを配置。</string>
+</resources>
