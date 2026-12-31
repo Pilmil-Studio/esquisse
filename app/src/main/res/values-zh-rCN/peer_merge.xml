@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">合并副本</string>
+    <string name="peer_merge_added_fmt">新增图层：%1$d</string>
+    <string name="peer_merge_versions_fmt">待比较版本（已隐藏）：%1$d</string>
+    <string name="peer_merge_conflicts_fmt">冲突（已隐藏）：%1$d</string>
+    <string name="peer_merge_removed_fmt">未应用的删除：%1$d</string>
+    <string name="peer_merge_skipped_fmt">未导入：%1$d</string>
+    <string name="peer_merge_nothing">副本中没有新内容。</string>
+    <string name="peer_merge_unrelated">此文件不是这幅画的副本。</string>
+    <string name="peer_merge_canvas">两幅画的画布尺寸不同。</string>
+    <string name="peer_merge_layers">图层过多，无法合并此副本。</string>
+</resources>

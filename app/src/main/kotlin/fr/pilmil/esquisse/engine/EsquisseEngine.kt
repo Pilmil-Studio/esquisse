@@ -730,6 +730,10 @@ class EsquisseEngine(
     fun exportSvg(path: String, flags: Int): Int =
         callInt { nativeExportSvg(it, path, flags) }
 
+    /** Fusion d'une copie extraite dans [peerDir] ; [counts] : ajoutés, versions, conflits, retraits, non repris. */
+    fun mergePeer(peerDir: String, label: String, counts: IntArray): Int =
+        callInt { nativeMergePeer(it, peerDir, label, counts) }
+
     fun importSvgLayer(path: String): Int =
         callInt { nativeImportSvgLayer(it, path) }
 
@@ -858,6 +862,10 @@ class EsquisseEngine(
 
     fun historyCount(): Int = callInt { nativeHistoryCount(it) }
     fun historyFork(step: Int, destDir: String): Int = callInt { nativeHistoryFork(it, step, destDir) }
+
+    /** Variante où le trait de l'étape [step] a changé ; [argb] 0 et [baseRadius] 0 : inchangés. */
+    fun historyRestyleFork(step: Int, argb: Int, baseRadius: Float, destDir: String): Int =
+        callInt { nativeHistoryRestyleFork(it, step, argb, baseRadius, -1f, destDir) }
 
     fun historyMarkers(): List<HistoryMarker> {
         assertGlThread()
@@ -1597,6 +1605,10 @@ class EsquisseEngine(
     ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
+    private external fun nativeMergePeer(handle: Long, peerDir: String, label: String, counts: IntArray): Int
+    private external fun nativeHistoryRestyleFork(
+        handle: Long, step: Int, argb: Int, baseRadius: Float, opacity: Float, destDir: String,
+    ): Int
     private external fun nativeHistoryMarkers(handle: Long): IntArray
     private external fun nativeHistoryForkLayer(handle: Long, step: Int, layerId: Int): Int
     private external fun nativeHistoryStrokeAt(handle: Long, x: Float, y: Float, tolerance: Float): Int

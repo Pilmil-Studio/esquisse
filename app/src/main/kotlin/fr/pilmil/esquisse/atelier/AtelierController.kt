@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import fr.pilmil.esquisse.BuildConfig
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.backup.journalArchiveErrorRes
 import fr.pilmil.esquisse.backup.CarnetArchivePaths
 import fr.pilmil.esquisse.backup.JournalArchiveException
 import fr.pilmil.esquisse.backup.JournalArchiveWriter
@@ -2475,6 +2476,59 @@ class AtelierController(
         }
     }
 
+    // ---- Atelier à deux hors ligne ----
+
+    /** Reprend, en calques ajoutés, ce qu'une autre copie de ce dessin (archive `.esqj`) a changé. */
+    fun mergePeerCopy(uri: Uri, scope: kotlinx.coroutines.CoroutineScope) {
+        busyLabel = str(R.string.busy_import)
+        val width = view.canvasWidthPx
+        val height = view.canvasHeightPx
+        scope.launch(Dispatchers.IO) {
+            val staging = File(exportDir(), "peer_${System.nanoTime()}")
+            val title = runCatching {
+                check(staging.mkdirs())
+                val input = context.contentResolver.openInputStream(uri) ?: error("flux absent")
+                input.use { sheetOps.unpackPeerArchive(it, staging, width, height) }
+            }.getOrElse { error ->
+                staging.deleteRecursively()
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                val canvas = (error as? JournalArchiveException)?.reason ==
+                    JournalArchiveException.Reason.CANVAS_UNSUPPORTED
+                withContext(Dispatchers.Main) {
+                    busyLabel = null
+                    onWarning(str(if (canvas) R.string.peer_merge_canvas else journalArchiveErrorRes(error)))
+                }
+                return@launch
+            }
+            view.runOnEngine(redraw = true) { e ->
+                val counts = IntArray(5)
+                val rc = e.mergePeer(staging.absolutePath, title, counts)
+                staging.deleteRecursively()
+                postMain {
+                    busyLabel = null
+                    reportPeerMerge(rc, PeerMergeReport.of(counts))
+                }
+                refreshLayers()
+            }
+        }
+    }
+
+    private fun reportPeerMerge(rc: Int, report: PeerMergeReport) {
+        if (rc < 0) {
+            val message = when (rc) {
+                EsquisseConstants.ES_ERR_ARGUMENT -> R.string.peer_merge_unrelated
+                EsquisseConstants.ES_ERR_UNSUPPORTED -> R.string.peer_merge_canvas
+                EsquisseConstants.ES_ERR_LIMIT -> R.string.peer_merge_layers
+                EsquisseConstants.ES_ERR_CORRUPTED -> R.string.journal_error_corrupted
+                else -> R.string.journal_error_io
+            }
+            onWarning(str(message))
+            return
+        }
+        val text = report.lines().joinToString(" · ") { (res, count) -> context.getString(res, count) }
+        if (text.isEmpty()) onMessage(str(R.string.peer_merge_nothing)) else onSuccess(text, report.undoable)
+    }
+
     // ---- Frise d'historique ----
 
     private class PreviewRequest(val step: Int, val onReady: (Bitmap?) -> Unit)
@@ -2630,10 +2684,22 @@ class AtelierController(
         }
     }
 
+    /** Variante où le trait de l'étape [step] prend la couleur courante, ou la taille courante. */
+    fun restyleStroke(step: Int, recolor: Boolean, scope: kotlinx.coroutines.CoroutineScope) {
+        val argb = if (recolor) view.brushColorArgb else 0
+        val radius = if (recolor) 0f else view.brushRadiusPx
+        createVariant(step, "", scope) { e, dir -> e.historyRestyleFork(step, argb, radius, dir) }
+    }
+
     /** Étape dont on est en train de nommer la nouvelle variante, null hors dialogue. */
     var variantNameStep by mutableStateOf<Int?>(null)
 
-    fun createVariant(step: Int, name: String, scope: kotlinx.coroutines.CoroutineScope) {
+    fun createVariant(
+        step: Int,
+        name: String,
+        scope: kotlinx.coroutines.CoroutineScope,
+        restyle: ((EsquisseEngine, String) -> Int)? = null,
+    ) {
         busyLabel = str(R.string.busy_variant)
         scope.launch {
             val title = str(R.string.variant_title_fmt).format(feuillet.meta.title)
@@ -2648,7 +2714,7 @@ class AtelierController(
             }
             val named = draft.copy(meta = draft.meta.copy(branchName = variantName(name, draft.meta.branchName)))
             view.runOnEngine { e ->
-                val rc = e.historyFork(step, draft.dir.absolutePath)
+                val rc = restyle?.invoke(e, draft.dir.absolutePath) ?: e.historyFork(step, draft.dir.absolutePath)
                 postMain {
                     scope.launch variantResult@{
                         var published: FeuilletEntry? = null
@@ -2667,15 +2733,25 @@ class AtelierController(
                         }
                         val sheet = published
                         if (sheet == null) {
-                            report(if (rc < 0) rc else EsquisseConstants.ES_ERR_IO)
+                            when {
+                                restyle != null && rc == EsquisseConstants.ES_ERR_ARGUMENT ->
+                                    onWarning(str(R.string.restyle_not_stroke))
+                                restyle != null && rc == EsquisseConstants.ES_ERR_UNSUPPORTED ->
+                                    onWarning(str(R.string.restyle_frozen))
+                                else -> report(if (rc < 0) rc else EsquisseConstants.ES_ERR_IO)
+                            }
                             return@variantResult
                         }
                         ArrivalMessages.post(
-                            context.getString(
-                                R.string.fb_variant_created_fmt,
-                                sheet.meta.branchName ?: sheet.meta.title,
-                                step,
-                            ),
+                            if (restyle != null) {
+                                context.getString(R.string.restyle_done_fmt, rc)
+                            } else {
+                                context.getString(
+                                    R.string.fb_variant_created_fmt,
+                                    sheet.meta.branchName ?: sheet.meta.title,
+                                    step,
+                                )
+                            },
                         )
                         onOpenSheet(sheet)
                     }

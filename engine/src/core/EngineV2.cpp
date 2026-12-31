@@ -3753,12 +3753,102 @@ int Engine::historyFork(int step, const char* destDir) {
         const JournalRecord& rec = jr.records[i];
         (void)parentChain.advance(rec.type, rec.seq, rec.payload.data(), rec.payload.size());
     }
+    // Une retouche est déclarée en fin de journal : sa déclaration suit la variante qui contient le trait retouché.
+    const std::uint64_t lastSeq = prefix.empty() ? 0u : prefix.back().seq;
+    for (std::size_t i = cleanEnd; i < jr.records.size(); ++i) {
+        const JournalRecord& rec = jr.records[i];
+        std::uint64_t target = 0;
+        if (rec.type == RecordType::PROVENANCE_SESSION &&
+            decodeHistoryRewrite(rec.payload.data(), rec.payload.size(), target) && target <= lastSeq) {
+            prefix.push_back(rec);
+        }
+    }
+    return writeVariant(std::move(prefix), parentChain.chainHead(), destDir);
+}
+
+int Engine::historyRestyleFork(int step, std::uint32_t argb, float baseRadius, float opacity, const char* destDir) {
+    if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
+        return ES_ERR_STATE;
+    }
+    if (destDir == nullptr || destDir[0] == '\0' || step <= 0 || !std::isfinite(baseRadius) || !std::isfinite(opacity) ||
+        opacity > 1.0f || baseRadius > 2048.0f || (argb == 0u && baseRadius <= 0.0f && opacity < 0.0f)) {
+        return ES_ERR_ARGUMENT;
+    }
+    flushAndCollectReadbacks();
+    JournalReadResult jr = JournalReader::readFrom(detail::joinPath(docDir_, kJournalFileName), 0);
+    if (jr.status != DocStatus::Ok) {
+        return docStatusToEs(jr.status);
+    }
+    std::vector<JournalRecord>& records = jr.records;
+    if (step > countJournalSteps(records)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const std::size_t end = findEndIndexForStep(records, step);
+    if (end == 0 || records[end - 1].type != RecordType::STROKE_END) {
+        return ES_ERR_ARGUMENT;   // l'étape n'est pas un trait
+    }
+    std::size_t begin = end - 1;
+    while (begin > 0 && records[begin].type != RecordType::STROKE_BEGIN) {
+        --begin;
+    }
+    StrokeBeginPayload stroke;
+    if (records[begin].type != RecordType::STROKE_BEGIN || !decodeStrokeBegin(records[begin].payload, stroke)) {
+        return ES_ERR_CORRUPTED;
+    }
+
+    // Des tuiles calculées depuis l'ancien trait et écrites telles quelles dans le journal le feraient réapparaître :
+    // refus plutôt qu'un résultat incohérent. Ce qui se recalcule au rejeu est seulement compté.
+    int dependents = 0;
+    for (std::size_t i = end; i < records.size(); ++i) {
+        const JournalRecord& rec = records[i];
+        if (rec.type == RecordType::SELECTIVE_UNDO) {
+            SelectiveUndoRecord undo;
+            if (!decodeSelectiveUndo(rec.payload, undo)) return ES_ERR_CORRUPTED;
+            if (undo.layerId == stroke.layerId) return ES_ERR_UNSUPPORTED;
+        } else if (rec.type == RecordType::FORK_LAYER) {
+            ForkLayerRecord fork;
+            if (!decodeForkLayer(rec.payload, fork)) return ES_ERR_CORRUPTED;
+            // step 0 : copie aplatie qui peut figer d'autres calques que la source notée ; ambigu, donc refusé.
+            if (!fork.external && (fork.step == 0u || fork.sourceLayerId == stroke.layerId)) return ES_ERR_UNSUPPORTED;
+        } else if (rec.type == RecordType::FILL || rec.type == RecordType::LIQUIFY) {
+            ++dependents;
+        } else if (rec.type == RecordType::STROKE_BEGIN) {
+            StrokeBeginPayload later;
+            if (!decodeStrokeBegin(rec.payload, later)) return ES_ERR_CORRUPTED;
+            if (later.layerId == stroke.layerId && (later.preset == static_cast<std::uint8_t>(ES_BRUSH_SMUDGE) ||
+                                                    later.wetPickup > 0.0f)) {
+                ++dependents;
+            }
+        }
+    }
+
+    ProvenanceChain parentChain;
+    for (const JournalRecord& rec : records) {
+        (void)parentChain.advance(rec.type, rec.seq, rec.payload.data(), rec.payload.size());
+    }
+    const std::uint64_t targetSeq = records[begin].seq;
+    if (argb != 0u) stroke.color = argb;
+    if (baseRadius > 0.0f) stroke.params.baseRadius = baseRadius;
+    if (opacity >= 0.0f) stroke.opacity = opacity;
+    records[begin].payload = encodeStrokeBegin(stroke);
+    records.push_back({RecordType::PROVENANCE_SESSION, records.back().seq + 1u, encodeHistoryRewrite(targetSeq)});
+
+    const int rc = writeVariant(std::move(records), parentChain.chainHead(), destDir);
+    return rc != ES_OK ? rc : dependents;
+}
+
+int Engine::writeVariant(std::vector<JournalRecord> prefix, const Digest256& parentHead, const char* destDir) {
     prefix.erase(std::remove_if(prefix.begin(), prefix.end(), [](const JournalRecord& rec) {
         return rec.type == RecordType::PROVENANCE_GENESIS;
     }), prefix.end());
     if (!prefix.empty() && prefix.front().seq == 1u) {
         for (JournalRecord& rec : prefix) {
             ++rec.seq;   // parent sans genèse : seq = 1 revient à celle de la variante
+            std::uint64_t target = 0;
+            if (rec.type == RecordType::PROVENANCE_SESSION &&
+                decodeHistoryRewrite(rec.payload.data(), rec.payload.size(), target)) {
+                rec.payload = encodeHistoryRewrite(target + 1u);
+            }
         }
     }
 
@@ -3829,7 +3919,7 @@ int Engine::historyFork(int step, const char* destDir) {
     Engine tempEngine(cfg_, &tempBackend);
     tempEngine.brushTips_ = brushTips_;
     tempEngine.genesisMode_ = GenesisMode::ForkedVariant;
-    tempEngine.genesisStateHash_ = parentChain.chainHead();
+    tempEngine.genesisStateHash_ = parentHead;
     int rc = tempEngine.glInit();
     if (rc != ES_OK) {
         return rc;
@@ -4466,10 +4556,11 @@ int Engine::historySelectiveUndo(int step, float keep) {
     return historyPreview_->selectiveUndo(step, keep);
 }
 
-int Engine::commitForkLayer(const ForkLayerRecord& rec) {
+int Engine::commitForkLayer(ForkLayerRecord& rec) {
     if (rec.newLayerId == 0u || rec.newLayerId > 0xFFFFu || findLayerIndex(rec.newLayerId) >= 0) {
         return ES_ERR_STATE;
     }
+    rec.name = utf8Prefix(rec.name, kMaxForkLayerNameBytes);   // au-delà, le journal ne se relit plus
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::FORK_LAYER, encodeForkLayer(rec), &seq);
     if (jrc != ES_OK) {

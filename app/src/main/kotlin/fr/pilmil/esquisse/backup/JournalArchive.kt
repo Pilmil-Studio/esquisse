@@ -555,6 +555,32 @@ class JournalArchiveReader(
         }
     }
 
+    /**
+     * Extrait dans [staging], vide, la copie reçue d'un pair pour la fusion (specs/evolutions/23) : un dossier de
+     * document, sans créer de feuillet. Renvoie le titre du feuillet du pair.
+     */
+    fun unpackPeer(input: InputStream, staging: File, canvasAccepted: (width: Int, height: Int) -> Boolean): String {
+        try {
+            extract(input, staging)
+            val checked = validate(staging, canvasAccepted)
+            LibraryRepository.atomicWriteBytes(
+                File(staging, JournalArchiveFormat.STATE_FILE),
+                InitialDocState.bytes(checked.manifest.canvasWidth, checked.manifest.canvasHeight),
+            )
+            return titleOf(checked.meta)
+        } catch (e: ZipException) {
+            throw JournalArchiveException(JournalArchiveException.Reason.CORRUPTED, "Archive illisible", e)
+        } catch (e: IOException) {
+            throw JournalArchiveException(JournalArchiveException.Reason.IO, "Lecture de l'archive impossible", e)
+        }
+    }
+
+    private class Checked(val manifest: JournalManifest, val scan: JournalScan, val meta: Map<*, *>)
+
+    private fun titleOf(meta: Map<*, *>): String = (meta["title"] as? String)
+        ?.filter { !it.isISOControl() }?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+        ?: LibraryRepository.DEFAULT_FEUILLET_TITLE
+
     /** Décompresse dans [staging] (jamais ailleurs) en comptant les octets réellement lus. */
     private fun extract(input: InputStream, staging: File) {
         val zip = ZipInputStream(BoundedInputStream(input, maxArchiveBytes))
@@ -605,12 +631,7 @@ class JournalArchiveReader(
         }
     }
 
-    private fun materialize(
-        carnetId: String,
-        staging: File,
-        titleSuffix: String,
-        canvasAccepted: (Int, Int) -> Boolean,
-    ): FeuilletEntry {
+    private fun validate(staging: File, canvasAccepted: (Int, Int) -> Boolean): Checked {
         val manifestFile = File(staging, JournalArchiveFormat.MANIFEST_ENTRY)
         val metaFile = File(staging, JournalArchiveFormat.META_ENTRY)
         val journalFile = File(staging, JournalArchiveFormat.JOURNAL_ENTRY)
@@ -652,9 +673,21 @@ class JournalArchiveReader(
 
         val metaMap = SimpleJson.parseObjectOrNull(metaFile.readText(Charsets.UTF_8))
             ?: throw corrupted("meta.json illisible")
-        val title = (metaMap["title"] as? String)
-            ?.filter { !it.isISOControl() }?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
-            ?: LibraryRepository.DEFAULT_FEUILLET_TITLE
+        return Checked(manifest, scan, metaMap)
+    }
+
+    private fun materialize(
+        carnetId: String,
+        staging: File,
+        titleSuffix: String,
+        canvasAccepted: (Int, Int) -> Boolean,
+    ): FeuilletEntry {
+        val checked = validate(staging, canvasAccepted)
+        val manifest = checked.manifest
+        val scan = checked.scan
+        val metaMap = checked.meta
+        val journalFile = File(staging, JournalArchiveFormat.JOURNAL_ENTRY)
+        val title = titleOf(metaMap)
         val paper = (metaMap["paperColorArgb"] as? Number)?.toLong()?.toInt() ?: PaperTint.DEFAULT.argb
         val grid = GridType.fromCode((metaMap["gridType"] as? Number)?.toInt() ?: 0)
 
@@ -683,7 +716,7 @@ class JournalArchiveReader(
                 val indices = File(staging, "$path.indices")
                 if (indices.isFile) moveFile(indices, File(sheet.dir, "$path.indices"))
             }
-            for (path in fonts) {
+            for (path in scan.fontPaths.filter { File(staging, it).isFile }) {
                 val dst = File(sheet.dir, path)
                 dst.parentFile?.mkdirs()
                 moveFile(File(staging, path), dst)

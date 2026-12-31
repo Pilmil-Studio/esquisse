@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">コピーを統合</string>
+    <string name="peer_merge_added_fmt">追加したレイヤー: %1$d</string>
+    <string name="peer_merge_versions_fmt">比較用の版（非表示）: %1$d</string>
+    <string name="peer_merge_conflicts_fmt">競合（非表示）: %1$d</string>
+    <string name="peer_merge_removed_fmt">適用しなかった削除: %1$d</string>
+    <string name="peer_merge_skipped_fmt">取り込まなかった項目: %1$d</string>
+    <string name="peer_merge_nothing">コピーに新しい内容はありません。</string>
+    <string name="peer_merge_unrelated">このファイルはこの絵のコピーではありません。</string>
+    <string name="peer_merge_canvas">2つの絵のキャンバスサイズが異なります。</string>
+    <string name="peer_merge_layers">レイヤーが多すぎるため統合できません。</string>
+</resources>

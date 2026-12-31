@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">Gabung salinan</string>
+    <string name="peer_merge_added_fmt">Lapisan ditambahkan: %1$d</string>
+    <string name="peer_merge_versions_fmt">Versi untuk dibandingkan (tersembunyi): %1$d</string>
+    <string name="peer_merge_conflicts_fmt">Konflik (tersembunyi): %1$d</string>
+    <string name="peer_merge_removed_fmt">Penghapusan tidak diterapkan: %1$d</string>
+    <string name="peer_merge_skipped_fmt">Tidak diambil: %1$d</string>
+    <string name="peer_merge_nothing">Salinan ini tidak membawa hal baru.</string>
+    <string name="peer_merge_unrelated">Berkas ini bukan salinan gambar ini.</string>
+    <string name="peer_merge_canvas">Ukuran kanvas kedua gambar berbeda.</string>
+    <string name="peer_merge_layers">Terlalu banyak lapisan untuk menggabungkan salinan ini.</string>
+</resources>

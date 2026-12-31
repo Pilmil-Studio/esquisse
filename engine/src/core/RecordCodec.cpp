@@ -1316,7 +1316,7 @@ bool decodeSelectiveUndo(const std::vector<std::uint8_t>& buf, SelectiveUndoReco
 
 std::vector<std::uint8_t> encodeForkLayer(const ForkLayerRecord& in) {
     std::vector<std::uint8_t> buf;
-    detail::appendU8(buf, kSelectionRecordVersion);
+    detail::appendU8(buf, in.external ? std::uint8_t{2} : kSelectionRecordVersion);
     detail::appendU32Le(buf, in.step);
     detail::appendU32Le(buf, in.sourceLayerId);
     detail::appendU32Le(buf, in.newLayerId);
@@ -1335,12 +1335,12 @@ bool decodeForkLayer(const std::vector<std::uint8_t>& buf, ForkLayerRecord& out)
     std::uint8_t v = 0;
     std::uint32_t idx = 0, bm = 0, nameLen = 0;
     ForkLayerRecord parsed;
-    if (!cursor.readU8(v) || v != kSelectionRecordVersion ||
+    if (!cursor.readU8(v) || (v != kSelectionRecordVersion && v != 2u) ||
         !cursor.readU32Le(parsed.step) || !cursor.readU32Le(parsed.sourceLayerId) ||
         !cursor.readU32Le(parsed.newLayerId) || !cursor.readU32Le(idx) ||
         !cursor.readF32Le(parsed.opacity) || !std::isfinite(parsed.opacity) ||
         !cursor.readU32Le(bm) || !cursor.readU8(parsed.flags) ||
-        !cursor.readU32Le(nameLen) || nameLen > 4096u || nameLen > cursor.remaining()) {
+        !cursor.readU32Le(nameLen) || nameLen > kMaxForkLayerNameBytes || nameLen > cursor.remaining()) {
         return false;
     }
     parsed.insertIndex = static_cast<std::int32_t>(idx);
@@ -1352,6 +1352,7 @@ bool decodeForkLayer(const std::vector<std::uint8_t>& buf, ForkLayerRecord& out)
     if (!readTilePatches(cursor, parsed.tiles) || cursor.remaining() != 0u) {
         return false;
     }
+    parsed.external = v == 2u;
     out = std::move(parsed);
     return true;
 }

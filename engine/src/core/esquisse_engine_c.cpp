@@ -697,6 +697,17 @@ int es_history_fork_layer(es_engine* e, int step, int layer_id) {
     });
 }
 
+int es_doc_merge_peer(es_engine* e, const char* peer_dir, const char* label, es_peer_merge_report* out) {
+    return guardCall(e, [&](esquisse::Engine& eng) { return eng.mergePeerDocument(peer_dir, label, out); });
+}
+
+int es_history_restyle_fork(es_engine* e, int step, uint32_t argb, float base_radius, float opacity,
+                            const char* dest_dir) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.historyRestyleFork(step, argb, base_radius, opacity, dest_dir);
+    });
+}
+
 int es_history_stroke_at(es_engine* e, float x, float y, float tolerance) {
     return guardCall(e, [&](esquisse::Engine& eng) { return eng.historyStrokeAt(x, y, tolerance); });
 }

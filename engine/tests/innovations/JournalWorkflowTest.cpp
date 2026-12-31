@@ -75,37 +75,6 @@ TEST(JournalWorkflowTest, DecodersRejectOversizedLengths) {
     std::vector<std::uint8_t> branch = {'E', 'S', 'Q', 'B', 'R', '1', 0xFF, 0xFF, 0xFF, 0xFF, 'a'};
     JournalBranchRef ref;
     EXPECT_FALSE(JournalLivingOps::decodeBranchRef(branch, ref));
-
-    auto patch = TandemSession::encodeDeltaPatch(1, 1, {{RecordType::FILL, 3, {9, 8}}});
-    // Longueur de charge utile démesurée, somme de contrôle recalculée : seul le contrôle de borne peut refuser.
-    const std::size_t lenOff = 8 + 4 + 8 + 4 + 1 + 8;
-    for (std::size_t i = 0; i < 4; ++i) patch[lenOff + i] = 0xFF;
-    std::uint32_t h = 2166136261u;
-    for (std::size_t i = 0; i + 4 < patch.size(); ++i) h = (h ^ patch[i]) * 16777619u;
-    for (std::size_t i = 0; i < 4; ++i) patch[patch.size() - 4 + i] = static_cast<std::uint8_t>(h >> (8 * i));
-    TandemPatch out;
-    EXPECT_FALSE(TandemSession::decodeDeltaPatch(patch, out));
-}
-
-TEST(JournalWorkflowTest, TandemDeltaPatchRoundtripDeduplicatesAndDetectsCorruption) {
-    std::vector<JournalRecord> local = {
-        {RecordType::STROKE_BEGIN, 1, {1}},
-        {RecordType::STROKE_END, 2, {}},
-    };
-    std::vector<JournalRecord> delta = {
-        {RecordType::STROKE_END, 2, {}},
-        {RecordType::FILL, 3, {9, 8, 7, 255}},
-    };
-    auto encoded = TandemSession::encodeDeltaPatch(42, 1, delta);
-    TandemPatch patch;
-    ASSERT_TRUE(TandemSession::decodeDeltaPatch(encoded, patch));
-    EXPECT_EQ(patch.peerId, 42u);
-    auto merged = TandemSession::mergePatches(local, patch);
-    ASSERT_EQ(merged.size(), 3u);
-    EXPECT_EQ(merged[2].seq, 3u);
-
-    encoded[10] ^= 0xFFu;
-    EXPECT_FALSE(TandemSession::decodeDeltaPatch(encoded, patch));
 }
 
 TEST(JournalWorkflowTest, OrganicSymmetryIsDeterministicWithinJitterBounds) {

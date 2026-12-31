@@ -1292,6 +1292,19 @@ ES_JNI(jint, nativeExportSvg)(JNIEnv* env, jobject, jlong handle, jstring path, 
     return (e != nullptr && readString(env, path, p)) ? es_export_svg(e, p.c_str(), flags) : ES_ERR_ARGUMENT;
 }
 
+ES_JNI(jint, nativeMergePeer)(JNIEnv* env, jobject, jlong handle, jstring dir, jstring label, jintArray out) {
+    es_engine* e = engineOf(handle);
+    std::string d, l;
+    if (e == nullptr || !readString(env, dir, d) || !readString(env, label, l) || env->GetArrayLength(out) < 5) {
+        return ES_ERR_ARGUMENT;
+    }
+    es_peer_merge_report r{};
+    const int rc = es_doc_merge_peer(e, d.c_str(), l.c_str(), &r);
+    const jint counts[5] = {r.added, r.versions, r.conflicts, r.removed_by_peer, r.skipped};
+    env->SetIntArrayRegion(out, 0, 5, counts);
+    return rc;
+}
+
 ES_JNI(jint, nativeImportSvgLayer)(JNIEnv* env, jobject, jlong handle, jstring path) {
     es_engine* e = engineOf(handle);
     std::string p;
@@ -1362,6 +1375,16 @@ ES_JNI(jint, nativeHistoryFork)(JNIEnv* env, jobject, jlong handle, jint step, j
     es_engine* e = engineOf(handle);
     std::string d;
     return (e != nullptr && readString(env, destDir, d)) ? es_history_fork(e, step, d.c_str()) : ES_ERR_ARGUMENT;
+}
+
+ES_JNI(jint, nativeHistoryRestyleFork)(
+    JNIEnv* env, jobject, jlong handle, jint step, jint argb, jfloat baseRadius, jfloat opacity, jstring destDir
+) {
+    es_engine* e = engineOf(handle);
+    std::string d;
+    return (e != nullptr && readString(env, destDir, d))
+        ? es_history_restyle_fork(e, step, static_cast<uint32_t>(argb), baseRadius, opacity, d.c_str())
+        : ES_ERR_ARGUMENT;
 }
 
 ES_JNI(jint, nativeHistoryPreview)(

@@ -152,6 +152,7 @@ class AtelierActions(
     val onOpenInnovations: () -> Unit = {},
     /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
     val onImportSvgLayer: () -> Unit = {},
+    val onMergePeer: () -> Unit = {},
     /** Ouvre l'éditeur de courbes Bézier sur un calque vectoriel et referme le popover. */
     val onEditVector: (layerId: Int) -> Unit = {},
 )
@@ -2550,6 +2551,11 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
         icon = Icons.Default.Layers,
         label = stringResource(R.string.ux_vector_import_layer),
         onClick = actions.onImportSvgLayer,
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.peer_merge_action),
+        onClick = actions.onMergePeer,
     )
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)

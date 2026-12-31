@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_merge_action">Об’єднати копію</string>
+    <string name="peer_merge_added_fmt">Додані шари: %1$d</string>
+    <string name="peer_merge_versions_fmt">Версії для порівняння (приховані): %1$d</string>
+    <string name="peer_merge_conflicts_fmt">Конфлікти (приховані): %1$d</string>
+    <string name="peer_merge_removed_fmt">Незастосовані вилучення: %1$d</string>
+    <string name="peer_merge_skipped_fmt">Не перенесено: %1$d</string>
+    <string name="peer_merge_nothing">Копія не містить нічого нового.</string>
+    <string name="peer_merge_unrelated">Цей файл не є копією цього малюнка.</string>
+    <string name="peer_merge_canvas">Малюнки мають різний розмір полотна.</string>
+    <string name="peer_merge_layers">Забагато шарів, щоб об’єднати цю копію.</string>
+</resources>

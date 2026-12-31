@@ -43,15 +43,6 @@ bool readU64(const std::vector<std::uint8_t>& in, std::size_t& off, std::uint64_
     return true;
 }
 
-std::uint32_t fnv1a(const std::uint8_t* data, std::size_t len) {
-    std::uint32_t h = 2166136261u;
-    for (std::size_t i = 0; i < len; ++i) {
-        h ^= data[i];
-        h *= 16777619u;
-    }
-    return h;
-}
-
 float hashUnit(std::uint64_t seed) {
     seed ^= seed >> 33;
     seed *= 0xff51afd7ed558ccduLL;
@@ -159,72 +150,6 @@ WorkshopCameraPlan WorkshopCamera::planFixedFrame(int canvasW, int canvasH,
         }
     }
     return plan;
-}
-
-std::vector<std::uint8_t> TandemSession::encodeDeltaPatch(std::uint32_t peerId, std::uint64_t baseSeq,
-                                                          const std::vector<JournalRecord>& delta) {
-    std::vector<std::uint8_t> out = {'E', 'S', 'Q', 'P', 'T', 'C', 'H', '1'};
-    writeU32(out, peerId);
-    writeU64(out, baseSeq);
-    writeU32(out, static_cast<std::uint32_t>(delta.size()));
-    for (const auto& r : delta) {
-        out.push_back(static_cast<std::uint8_t>(r.type));
-        writeU64(out, r.seq);
-        writeU32(out, static_cast<std::uint32_t>(r.payload.size()));
-        out.insert(out.end(), r.payload.begin(), r.payload.end());
-    }
-    std::uint32_t crc = fnv1a(out.data(), out.size());
-    writeU32(out, crc);
-    return out;
-}
-
-bool TandemSession::decodeDeltaPatch(const std::vector<std::uint8_t>& bytes, TandemPatch& out) {
-    if (bytes.size() < 8 + 4 + 8 + 4 + 4) return false;
-    if (std::memcmp(bytes.data(), "ESQPTCH1", 8) != 0) return false;
-    std::size_t bodyLen = bytes.size() - 4;
-    std::uint32_t expectedCrc = 0;
-    std::size_t crcOff = bodyLen;
-    if (!readU32(bytes, crcOff, expectedCrc)) return false;
-    if (fnv1a(bytes.data(), bodyLen) != expectedCrc) return false;
-
-    std::size_t off = 8;
-    std::uint32_t count = 0;
-    if (!readU32(bytes, off, out.peerId) || !readU64(bytes, off, out.baseSeq) || !readU32(bytes, off, count)) {
-        return false;
-    }
-    out.records.clear();
-    for (std::uint32_t i = 0; i < count; ++i) {
-        if (off >= bodyLen) return false;
-        std::uint8_t rawType = bytes[off++];
-        if (!isValidRecordType(rawType)) return false;
-        JournalRecord rec;
-        rec.type = static_cast<RecordType>(rawType);
-        std::uint32_t pLen = 0;
-        if (!readU64(bytes, off, rec.seq) || !readU32(bytes, off, pLen) || off > bodyLen || pLen > bodyLen - off) {
-            return false;
-        }
-        rec.payload.assign(bytes.begin() + static_cast<std::ptrdiff_t>(off),
-                           bytes.begin() + static_cast<std::ptrdiff_t>(off + pLen));
-        off += pLen;
-        out.records.push_back(std::move(rec));
-    }
-    return off == bodyLen;
-}
-
-std::vector<JournalRecord> TandemSession::mergePatches(const std::vector<JournalRecord>& localRecords,
-                                                       const TandemPatch& remotePatch) {
-    std::vector<JournalRecord> merged = localRecords;
-    std::unordered_set<std::uint64_t> seenSeqs;
-    for (const auto& r : localRecords) seenSeqs.insert(r.seq);
-    for (const auto& r : remotePatch.records) {
-        if (seenSeqs.insert(r.seq).second) {
-            merged.push_back(r);
-        }
-    }
-    std::stable_sort(merged.begin(), merged.end(), [](const JournalRecord& a, const JournalRecord& b) {
-        return a.seq < b.seq;
-    });
-    return merged;
 }
 
 BranchVariation OrganicSymmetry::branchVariation(int branchIndex, std::uint64_t strokeSeed,
