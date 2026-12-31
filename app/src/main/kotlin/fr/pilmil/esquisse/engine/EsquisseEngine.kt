@@ -554,8 +554,10 @@ class EsquisseEngine(
         grid: Int,
         gridSpacing: Float,
         gridColorArgb: Int,
+        negative: Boolean,
     ): Int = callInt {
-        nativeSetPresentOptions(it, paperArgb, paperGrain, if (grayscale) 1 else 0, grid, gridSpacing, gridColorArgb)
+        val flags = PresentFlags.of(grayscale, negative)
+        nativeSetPresentOptions(it, paperArgb, paperGrain, flags, grid, gridSpacing, gridColorArgb)
     }
 
     /** Aimantation des traits à la grille ; à renvoyer après chaque ouverture de document. */

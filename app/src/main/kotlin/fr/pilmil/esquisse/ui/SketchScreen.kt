@@ -2800,6 +2800,7 @@ private fun SketchScreenContent(
 
         if (!isFreeSketch) {
             InnovationsOverlays(
+                onToggleNegative = { updateDisplay(controller.display.toggleNegative()) },
                 state = innovations,
                 display = display,
                 topPadding = statusTop,

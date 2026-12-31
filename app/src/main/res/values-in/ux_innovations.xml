@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Cermin studio</string>
     <string name="innov_mirror_bw">Hitam putih perseptual</string>
     <string name="innov_mirror_flip">Balik cepat</string>
+    <string name="innov_mirror_negative">Negatif</string>
     <string name="innov_mirror_grid_none">Tanpa kisi proporsi</string>
     <string name="innov_mirror_grid_thirds">Aturan sepertiga</string>
     <string name="innov_mirror_grid_golden">Rasio emas</string>

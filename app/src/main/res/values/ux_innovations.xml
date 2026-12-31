@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Studio mirror</string>
     <string name="innov_mirror_bw">Perceptual B&amp;W</string>
     <string name="innov_mirror_flip">Quick flip</string>
+    <string name="innov_mirror_negative">Negative</string>
     <string name="innov_mirror_grid_none">No proportion grid</string>
     <string name="innov_mirror_grid_thirds">Rule of thirds</string>
     <string name="innov_mirror_grid_golden">Golden ratio</string>

@@ -53,6 +53,7 @@ struct PresentOptions {
     GridType grid = GridType::None;
     float gridSpacing = 64.0f;                 // pixels de toile
     std::uint32_t gridColor = 0x33000000u;     // ARGB, alpha = opacité de la grille
+    bool negative = false;                     // feuille affichée en négatif (espace de travail inchangé)
 };
 
 // Brosses à mélange (estompe) : appliquées directement au calque actif, tampon par tampon, dans l'ordre.

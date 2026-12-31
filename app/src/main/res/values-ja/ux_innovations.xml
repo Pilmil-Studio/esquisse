@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">アトリエミラー</string>
     <string name="innov_mirror_bw">知覚グレースケール</string>
     <string name="innov_mirror_flip">クイック反転</string>
+    <string name="innov_mirror_negative">ネガ表示</string>
     <string name="innov_mirror_grid_none">比率グリッドなし</string>
     <string name="innov_mirror_grid_thirds">三分割法</string>
     <string name="innov_mirror_grid_golden">黄金比</string>

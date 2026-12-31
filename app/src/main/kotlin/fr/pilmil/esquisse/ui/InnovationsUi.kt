@@ -236,6 +236,7 @@ fun BoxScope.InnovationsOverlays(
     onPickSwatch: (Int) -> Unit,
     onPickStudyImages: () -> Unit,
     live: InnovationsLive,
+    onToggleNegative: () -> Unit = {},
 ) {
     if (state.vignette) {
         LegibilityVignette(
@@ -305,6 +306,8 @@ fun BoxScope.InnovationsOverlays(
             onPickSwatch = onPickSwatch,
             onOpenRadialMenu = { state.radialOpen = true },
             onPickStudyImages = onPickStudyImages,
+            negative = display.negative,
+            onNegativeChange = { onToggleNegative() },
             onStartStudy = state::startStudy,
             vignette = state.vignette,
             onVignetteChange = { state.vignette = it },
@@ -331,6 +334,8 @@ fun InnovationsPanelDialog(
     onDismiss: () -> Unit,
     vignette: Boolean = false,
     onVignetteChange: (Boolean) -> Unit = {},
+    negative: Boolean = false,
+    onNegativeChange: (Boolean) -> Unit = {},
 ) {
     var poseSeconds by remember { mutableIntStateOf(60) }
     val locale = LocalConfiguration.current.locales[0]
@@ -354,6 +359,7 @@ fun InnovationsPanelDialog(
                 ToggleRow(stringResource(R.string.innov_mirror_bw), grayscale, onGrayscaleChange)
                 ToggleRow(stringResource(R.string.innov_mirror_flip), mirror, onMirrorChange)
                 ToggleRow(stringResource(R.string.planche_vignette), vignette, onVignetteChange)
+                ToggleRow(stringResource(R.string.innov_mirror_negative), negative, onNegativeChange)
                 FlowRow(
                     modifier = Modifier.selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -164,6 +164,7 @@ typedef struct {
     int finalMode;
     int activeBlendMode;   // hors mode final
     int grayscale;
+    int negative;
     int gridType;
     int hasSel;
     int hasLift;
@@ -190,5 +191,6 @@ typedef struct {
     int activeClipped;
     int hasClipBase;
     int grayscale;
+    int negative;
     int pad_;
 } EsqDabUniforms;

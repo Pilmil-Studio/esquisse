@@ -249,7 +249,10 @@ int  es_set_input_options(es_engine* e, float string_pull_dp, int quickshape);
 int  es_set_shading(es_engine* e, int on, float tilt_rad);
 
 /* --- Affichage ---------------------------------------------------------------------------------- */
-int  es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int grayscale,
+/* display_flags : ES_PRESENT_* combinés (0 = couleurs normales). Affichage seulement : document et exports inchangés. */
+#define ES_PRESENT_GRAYSCALE 1
+#define ES_PRESENT_NEGATIVE  2   /* la feuille seule, pas l'espace de travail */
+int  es_set_present_options(es_engine* e, uint32_t paper_color, float paper_grain, int display_flags,
                             int grid, float grid_spacing, uint32_t grid_color);
 
 /* --- Pipette et loupe --------------------------------------------------------------------------- */

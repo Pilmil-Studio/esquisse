@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Espelho de ateliê</string>
     <string name="innov_mirror_bw">P&amp;B perceptivo</string>
     <string name="innov_mirror_flip">Espelhamento rápido</string>
+    <string name="innov_mirror_negative">Negativo</string>
     <string name="innov_mirror_grid_none">Sem grade de proporção</string>
     <string name="innov_mirror_grid_thirds">Regra dos terços</string>
     <string name="innov_mirror_grid_golden">Proporção áurea</string>

@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Espejo de taller</string>
     <string name="innov_mirror_bw">B/N perceptivo</string>
     <string name="innov_mirror_flip">Volteo rápido</string>
+    <string name="innov_mirror_negative">Negativo</string>
     <string name="innov_mirror_grid_none">Sin cuadrícula de proporción</string>
     <string name="innov_mirror_grid_thirds">Regla de los tercios</string>
     <string name="innov_mirror_grid_golden">Proporción áurea</string>
