@@ -7,6 +7,9 @@ import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.library.readSheetDependencies
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
+import fr.pilmil.esquisse.prefs.FontCatalog
+import fr.pilmil.esquisse.prefs.SfntCheck
+import fr.pilmil.esquisse.prefs.SfntValidator
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -31,7 +34,8 @@ import java.util.zip.ZipOutputStream
  * Archive « journal seul » (`.esqj`) : un zip qui permet de rejouer le dessin trait par trait sans les tuiles.
  *
  * Contenu : `manifest.json` (format, version, taille de toile, nombre d'étapes), `meta.json` (titre, papier, grille),
- * `journal.bin` (copie du journal du moteur) et `assets/import_<seq>.png` (images importées que le journal référence).
+ * `journal.bin` (copie du journal du moteur), `assets/import_<seq>.png` (images importées que le journal référence) et
+ * `fonts/<identifiant>` (polices des calques texte que le journal référence).
  * Le journal du moteur est conservé depuis la première étape (les points de contrôle n'y touchent pas) : l'archive est
  * complète, sauf pour un feuillet dont le dessin de départ vient d'une importation ORA / PSD (voir
  * [FeuilletMeta.importedBase]).
@@ -48,6 +52,9 @@ class JournalArchiveException(
         /** Le dessin de départ n'est pas dans le journal (feuillet issu d'un ORA / PSD). */
         BASE_NOT_IN_JOURNAL,
         LINKED_LAYERS,
+
+        /** Un calque texte attend une police absente du feuillet : l'archive le restaurerait vide. */
+        MISSING_FONT,
         TOO_LARGE,
         UNSUPPORTED_VERSION,
         CORRUPTED,
@@ -68,6 +75,7 @@ object JournalArchiveFormat {
     const val JOURNAL_ENTRY: String = "journal.bin"
     const val STATE_FILE: String = "state.bin"
     const val ASSETS_DIR: String = "assets"
+    const val FONTS_DIR: String = "fonts"
 
     private const val MIB: Long = 1024L * 1024L
     const val MAX_ARCHIVE_BYTES: Long = 256L * MIB
@@ -76,6 +84,8 @@ object JournalArchiveFormat {
     const val MAX_TOTAL_BYTES: Long = 320L * MIB
     const val MAX_SMALL_ENTRY_BYTES: Long = 64L * 1024L
     const val MAX_ENTRIES: Int = 512
+    const val MAX_FONT_BYTES: Long = FontCatalog.MAX_FONT_BYTES
+    const val MAX_FONTS: Int = 32
     const val MAX_RECORD_BODY_BYTES: Long = 64L * MIB
     const val MIN_CANVAS_SIDE: Int = 256
     const val MAX_CANVAS_SIDE: Int = 16384
@@ -90,10 +100,14 @@ object JournalArchiveFormat {
 
     fun isDetachedTilePath(path: String): Boolean = DETACHED_TILE_PATH.matches(path)
 
+    private val FONT_PATH = Regex("fonts/[A-Za-z0-9_-][A-Za-z0-9._-]{0,58}\\.(ttf|otf|ttc)")
+
+    fun isFontPath(path: String): Boolean = FONT_PATH.matches(path) && ".." !in path
+
     /** Liste blanche des noms d'entrées zip : tout le reste est refusé (anti zip slip). */
     fun isValidEntryName(name: String): Boolean =
         name == MANIFEST_ENTRY || name == META_ENTRY || name == JOURNAL_ENTRY ||
-            isAssetPath(name) || isDetachedTilePath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
+            isAssetPath(name) || isDetachedTilePath(name) || isFontPath(name) || (name.endsWith(".indices") && isAssetPath(name.removeSuffix(".indices")))
 
     fun isValidCanvas(width: Int, height: Int): Boolean =
         width in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE && height in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE
@@ -118,6 +132,8 @@ data class JournalManifest(
     val steps: Int,
     val createdAtMs: Long = 0L,
     val formatVersion: Int = JournalArchiveFormat.FORMAT_VERSION,
+    /** Polices que l'archive doit contenir ; vide pour un dessin sans texte et pour les archives d'avant. */
+    val fonts: List<String> = emptyList(),
 ) {
     fun toJson(): String = SimpleJson.formatObject(
         linkedMapOf<String, Any?>(
@@ -126,7 +142,7 @@ data class JournalManifest(
             "canvas" to linkedMapOf<String, Any?>("width" to canvasWidth, "height" to canvasHeight),
             "steps" to steps,
             "createdAtMs" to createdAtMs,
-        ),
+        ).apply { if (fonts.isNotEmpty()) put("fonts", fonts) },
     )
 
     companion object {
@@ -153,11 +169,20 @@ data class JournalManifest(
             }
             val steps = intOf(root["steps"]) ?: throw corrupted("Nombre d'étapes invalide")
             if (steps < 0 || steps > JournalArchiveFormat.MAX_STEPS) throw corrupted("Nombre d'étapes hors limites")
-            if (steps == 0) {
+            val fonts = when (val raw = root["fonts"]) {
+                null -> emptyList()
+                is List<*> -> raw.map { entry ->
+                    (entry as? String)?.takeIf(JournalArchiveFormat::isFontPath) ?: throw corrupted("Police annoncée invalide")
+                }
+                else -> throw corrupted("Liste des polices invalide")
+            }
+            if (fonts.size > JournalArchiveFormat.MAX_FONTS) throw corrupted("Trop de polices annoncées")
+            // Le moteur ne compte pas les calques texte comme des étapes : un dessin fait de texte seul en a zéro.
+            if (steps == 0 && fonts.isEmpty()) {
                 throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Archive sans étape")
             }
             val created = (root["createdAtMs"] as? Number)?.toLong() ?: 0L
-            return JournalManifest(w, h, steps, created, version)
+            return JournalManifest(w, h, steps, created, version, fonts)
         }
 
         private fun intOf(v: Any?): Int? = when (v) {
@@ -178,6 +203,7 @@ data class JournalManifest(
  * @property cleanEnd fin du préfixe sans trait ouvert (un trait en cours d'écriture est exclu).
  * @property steps nombre d'étapes complètes, au sens du moteur (`countJournalSteps`).
  * @property assetPaths chemins d'images importées référencés par les enregistrements IMPORT.
+ * @property fontPaths polices des calques texte (`fonts/<identifiant>`) référencées par les enregistrements TEXT_LAYER.
  */
 class JournalScan(
     val validEnd: Long,
@@ -185,6 +211,7 @@ class JournalScan(
     val records: Int,
     val steps: Int,
     val assetPaths: Set<String>,
+    val fontPaths: Set<String> = emptySet(),
 )
 
 /**
@@ -204,6 +231,7 @@ object JournalScanner {
     private const val TYPE_IMPORT = 9
     private const val TYPE_TRANSFORM = 10
     private const val TYPE_LIQUIFY = 21
+    private const val TYPE_TEXT_LAYER = 23
     private const val TYPE_VECTOR_OP = 27
     private const val TYPE_PROVENANCE_GENESIS = 28
     private const val TYPE_PROVENANCE_SESSION = 29
@@ -224,6 +252,7 @@ object JournalScanner {
         var records = 0
         var steps = 0
         val assets = LinkedHashSet<String>()
+        val fonts = LinkedHashSet<String>()
 
         while (true) {
             if (readFully(stream, head, 4) < 4) break
@@ -253,6 +282,12 @@ object JournalScanner {
                     steps++
                     if (type == TYPE_LAYER_OP) detachedTileAssetPath(body)?.let(assets::add)
                 }
+                TYPE_TEXT_LAYER -> {
+                    fontPath(body)?.let(fonts::add)
+                    if (fonts.size > JournalArchiveFormat.MAX_FONTS) {
+                        throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop de polices")
+                    }
+                }
                 // Comme `isCompletedStepRecord` du moteur : 22 à 26 ne terminent pas d'étape.
                 in TYPE_TRANSFORM..TYPE_LIQUIFY, TYPE_VECTOR_OP -> {
                     inStroke = false
@@ -274,7 +309,7 @@ object JournalScanner {
             records++
             if (!inStroke) cleanEnd = offset
         }
-        return JournalScan(offset, cleanEnd, records, steps, assets)
+        return JournalScan(offset, cleanEnd, records, steps, assets, fonts)
     }
 
     /** Charge utile IMPORT : `version u8, layerId u32, insertIndex u32, mode u8, pathLen u32, path`. */
@@ -289,6 +324,19 @@ object JournalScanner {
         val path = "assets/detach_$id.tiles"
         if (!JournalArchiveFormat.isDetachedTilePath(path)) throw badImport()
         return path
+    }
+
+    /**
+     * Charge utile TEXT_LAYER : `version u8, op u8, calque u32, parent u32, index u32, x, y, taille, angle f32,
+     * couleur u32, alignement u32, longueur u32, police`. Un nom que le moteur refuse n'a pas de fichier à emporter.
+     */
+    private fun fontPath(body: ByteArray): String? {
+        val lengthOffset = RECORD_MIN_BODY + 38
+        if (body.size < lengthOffset + 4) return null
+        val length = u32(body, lengthOffset)
+        if (length <= 0L || length > body.size - lengthOffset - 4) return null
+        val id = String(body, lengthOffset + 4, length.toInt(), Charsets.UTF_8)
+        return "${JournalArchiveFormat.FONTS_DIR}/$id".takeIf(JournalArchiveFormat::isFontPath)
     }
 
     private fun importAssetPath(body: ByteArray): String {
@@ -368,7 +416,7 @@ object JournalArchiveWriter {
         } catch (e: IOException) {
             throw JournalArchiveException(JournalArchiveException.Reason.IO, "Lecture du journal impossible", e)
         }
-        if (scan.steps <= 0 || scan.cleanEnd <= 0L) {
+        if ((scan.steps <= 0 && scan.fontPaths.isEmpty()) || scan.cleanEnd <= 0L) {
             throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Aucune étape à archiver")
         }
         if (scan.cleanEnd > JournalArchiveFormat.MAX_JOURNAL_BYTES) {
@@ -379,7 +427,14 @@ object JournalArchiveWriter {
             val indices = "$path.indices"
             listOf(path, indices).filter { it == path || File(feuilletDir, it).isFile }
         }
-        if (assetPaths.size + 3 > JournalArchiveFormat.MAX_ENTRIES) {
+        val fonts = scan.fontPaths.sorted().map { it to File(feuilletDir, it) }
+        fonts.firstOrNull { !it.second.isFile }?.let { (path, _) ->
+            throw JournalArchiveException(JournalArchiveException.Reason.MISSING_FONT, "Police absente : $path")
+        }
+        if (fonts.any { it.second.length() > JournalArchiveFormat.MAX_FONT_BYTES }) {
+            throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Police trop grosse")
+        }
+        if (assetPaths.size + fonts.size + 3 > JournalArchiveFormat.MAX_ENTRIES) {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop d’entrées")
         }
         val assets = assetPaths.map { path ->
@@ -395,12 +450,12 @@ object JournalArchiveWriter {
             }
             path to f
         }
-        val total = scan.cleanEnd + assets.sumOf { it.second.length() }
+        val total = scan.cleanEnd + (assets + fonts).sumOf { it.second.length() }
         if (total > JournalArchiveFormat.MAX_TOTAL_BYTES) {
             throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Archive trop volumineuse")
         }
 
-        val manifest = JournalManifest(canvasWidth, canvasHeight, scan.steps, nowMs)
+        val manifest = JournalManifest(canvasWidth, canvasHeight, scan.steps, nowMs, fonts = fonts.map { it.first })
         val metaJson = SimpleJson.formatObject(
             linkedMapOf<String, Any?>(
                 "title" to meta.title,
@@ -420,7 +475,7 @@ object JournalArchiveWriter {
             zip.putNextEntry(ZipEntry(JournalArchiveFormat.JOURNAL_ENTRY))
             copyPrefix(journal, scan.cleanEnd, zip)
             zip.closeEntry()
-            for ((path, file) in assets) {
+            for ((path, file) in assets + fonts) {
                 zip.putNextEntry(ZipEntry(path))
                 FileInputStream(file).use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -537,21 +592,25 @@ class JournalArchiveReader(
             val entry = zip.nextEntry ?: break
             val name = entry.name
             if (entry.isDirectory) {
-                if (name == "${JournalArchiveFormat.ASSETS_DIR}/") continue
-                throw corrupted("Entrée non autorisée")
+                val known = name == "${JournalArchiveFormat.ASSETS_DIR}/" || name == "${JournalArchiveFormat.FONTS_DIR}/"
+                // Des données sous un nom de dossier seraient décompressées hors de tout quota au passage à la suite.
+                if (!known || !seen.add(name) || zip.read() >= 0) throw corrupted("Entrée non autorisée")
+                continue
             }
             if (!JournalArchiveFormat.isValidEntryName(name)) {
                 throw corrupted("Entrée non autorisée : ${name.take(80)}")
             }
             if (!seen.add(name)) throw corrupted("Entrée en double : $name")
-            if (seen.size > JournalArchiveFormat.MAX_ENTRIES) {
+            if (seen.size > JournalArchiveFormat.MAX_ENTRIES ||
+                seen.count(JournalArchiveFormat::isFontPath) > JournalArchiveFormat.MAX_FONTS
+            ) {
                 throw JournalArchiveException(JournalArchiveException.Reason.TOO_LARGE, "Trop d'entrées")
             }
             val limit = when (name) {
                 JournalArchiveFormat.MANIFEST_ENTRY, JournalArchiveFormat.META_ENTRY ->
                     JournalArchiveFormat.MAX_SMALL_ENTRY_BYTES
                 JournalArchiveFormat.JOURNAL_ENTRY -> maxJournalBytes
-                else -> maxAssetBytes
+                else -> if (JournalArchiveFormat.isFontPath(name)) JournalArchiveFormat.MAX_FONT_BYTES else maxAssetBytes
             }
             val target = File(staging, name)
             if (!target.canonicalFile.toPath().startsWith(root)) throw corrupted("Chemin hors périmètre")
@@ -591,7 +650,7 @@ class JournalArchiveReader(
         if (scan.validEnd != journalFile.length() || scan.cleanEnd != scan.validEnd) {
             throw corrupted("Journal tronqué ou corrompu")
         }
-        if (scan.steps <= 0) {
+        if (scan.steps <= 0 && scan.fontPaths.isEmpty()) {
             throw JournalArchiveException(JournalArchiveException.Reason.EMPTY, "Archive sans étape")
         }
         if (scan.steps != manifest.steps) throw corrupted("Nombre d'étapes incohérent")
@@ -599,6 +658,17 @@ class JournalArchiveReader(
             val asset = File(staging, path)
             if (!asset.isFile) throw corrupted("Image importée absente : $path")
             if (JournalArchiveFormat.isAssetPath(path) && !hasPngSignature(asset)) throw corrupted("Image importée invalide : $path")
+        }
+
+        if (manifest.fonts.isNotEmpty()) {
+            if (manifest.fonts.toSet() != scan.fontPaths) throw corrupted("Polices annoncées incohérentes")
+            manifest.fonts.firstOrNull { !File(staging, it).isFile }?.let { throw corrupted("Police absente : $it") }
+        }
+        // Sans annonce (archive d'avant), une police absente laisse son calque vide, comme à l'époque.
+        val fonts = scan.fontPaths.filter { File(staging, it).isFile }
+        // `stb_truetype` ne vérifie pas les bornes : une police venue d'ailleurs passe le même contrôle qu'à l'import.
+        for (path in fonts) {
+            if (SfntValidator.check(File(staging, path)) !is SfntCheck.Valid) throw corrupted("Police invalide : $path")
         }
 
         val metaMap = SimpleJson.parseObjectOrNull(metaFile.readText(Charsets.UTF_8))
@@ -645,6 +715,11 @@ class JournalArchiveReader(
                 moveFile(File(staging, path), dst)
                 val indices = File(staging, "$path.indices")
                 if (indices.isFile) moveFile(indices, File(sheet.dir, "$path.indices"))
+            }
+            for (path in fonts) {
+                val dst = File(sheet.dir, path)
+                dst.parentFile?.mkdirs()
+                moveFile(File(staging, path), dst)
             }
             // En dernier : sans state.bin, le moteur ne rejoue rien (voir InitialDocState).
             LibraryRepository.atomicWriteBytes(

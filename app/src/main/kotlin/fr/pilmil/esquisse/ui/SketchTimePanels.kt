@@ -78,6 +78,9 @@ internal fun BoxScope.SketchTimePanels(
             currentId = feuillet.meta.id,
             actions = variantActions,
             onBoardExport = controller::shareVariantBoard,
+            onRenderPreview = controller::renderVariantPreview,
+            onLoadLayers = controller::linkableLayers,
+            onTransferLayer = { src, layer, label -> controller.transferLayerFromVariant(src, layer, label) },
             onClose = { variantsOpen = false },
             modifier = Modifier
                 .align(Alignment.BottomCenter)

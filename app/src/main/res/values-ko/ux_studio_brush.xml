@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_lift_taper">뗄 때 끝 가늘게</string>
+    <string name="sym_organic">유기적 대칭</string>
+    <string name="sym_organic_fmt">유기적: %1$d%%</string>
+    <string name="brush_spectral_mix">안료 혼색</string>
+    <string name="brush_dry_build_up">마른 덧칠</string>
+    <string name="brush_wet_evolve">변화하는 습식 혼색</string>
+    <string name="fill_under_line">선 아래로</string>
+</resources>

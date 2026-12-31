@@ -3057,6 +3057,46 @@ TEST_F(GlesParityTest, BitmapTipsMatchCpuIncludingDownsampledAndDegenerateSizes)
     expectActiveNear(kCommitTolerance, "Pointe inconnue");
 }
 
+// Expérimentation « mipmaps des pointes » : sans effet sur une pointe pleine, visible sur une trame réduite.
+TEST_F(GlesParityTest, TipMipmapsOnlyChangeTexturedTips) {
+    const std::vector<std::uint8_t> full(256u * 256u, 255);
+    std::vector<std::uint8_t> checker(256u * 256u, 0);
+    for (std::size_t i = 0; i < checker.size(); ++i) {
+        checker[i] = (((i % 256u) / 3u + (i / 256u) / 3u) % 2u) != 0u ? 255 : 0;
+    }
+    both([&](RenderBackend& b) {
+        ASSERT_TRUE(b.registerBitmapTip(0, full.data(), 256, 256));
+        ASSERT_TRUE(b.registerBitmapTip(1, checker.data(), 256, 256));
+    });
+    open(256, 256);
+    const auto paint = [&](int id) {
+        clearActive();
+        BrushParams p{};
+        p.bitmapTipId = id;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 1u); });
+        stroke(parityStyle(), parityPath(4, 60.0f, 90.0f, 40.0f, 20.0f, 8.0f));
+    };
+    gles_->setTipMipmaps(true);
+    paint(0);
+    expectActiveNear(kCommitTolerance, "Pointe pleine avec mipmaps");
+    paint(1);
+    int differing = 0;
+    for (int ty = 0; ty < tilesY(); ++ty) {
+        for (int tx = 0; tx < tilesX(); ++tx) {
+            const auto got = readTileBlocking(tx, ty);
+            const auto ref = extractCpuTile(cpu_, tx, ty);
+            for (std::size_t i = 3; i < got.size(); i += 4u) {
+                differing += std::abs(static_cast<int>(got[i]) - static_cast<int>(ref[i])) > kCommitTolerance ? 1 : 0;
+            }
+        }
+    }
+    EXPECT_GT(differing, 0) << "une trame 256 px réduite à 16 px doit être filtrée par les mipmaps";
+    clearActive();
+    gles_->setTipMipmaps(false);
+    paint(1);
+    expectActiveNear(kCommitTolerance, "Retour sans mipmaps");
+}
+
 TEST_F(GlesParityTest, ManyTipsAreEvictedReplacedAndSurviveAContextLoss) {
     open(256, 256);
     const auto paintAll = [&](const std::string& label) {
@@ -3112,6 +3152,21 @@ TEST_F(GlesParityTest, DualTipAndContourNoiseMatchCpu) {
                                  parityPath(6, 60.0f, 210.0f, 30.0f, 4.0f, 24.0f, 0.7f, 0.5f), kCommitTolerance, label + " aplati");
             }
         }
+    }
+}
+
+TEST_F(GlesParityTest, DualTipGrainMatchesCpu) {
+    open(300, 200);
+    for (const float scale : {0.5f, 1.0f, 3.0f}) {
+        clearActive();
+        BrushParams p{};
+        p.dualTipShape = 0;
+        p.dualTipStrength = 0.9f;
+        p.dualGrain = 1.0f;
+        p.dualGrainScale = scale;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 7u); });
+        strokeAndCompare(parityStyle(), parityPath(8, 40.0f, 60.0f, 30.0f, 10.0f, 30.0f), kCommitTolerance,
+                         "Grain de seconde pointe x" + std::to_string(scale));
     }
 }
 

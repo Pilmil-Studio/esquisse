@@ -671,6 +671,7 @@ private fun SketchScreenContent(
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
     if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
+    canvasView.gestureProfiles = preferences.gestureProfiles
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -911,6 +912,7 @@ private fun SketchScreenContent(
         haptic.snap()
         showToast(if (selection.shape == SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
+    selection.onAutoActionCommitted = { haptic.pulseClick() }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
@@ -985,7 +987,7 @@ private fun SketchScreenContent(
     }
 
 
-    val (exportBrushLauncher, importBrushLauncher) = rememberSketchBrushFiles(
+    val (exportBrushLauncher, importBrushLauncher, exportBrushPack) = rememberSketchBrushFiles(
         context = context,
         scope = scope,
         brushTipStore = brushTipStore,
@@ -1477,6 +1479,13 @@ private fun SketchScreenContent(
                 workspaceMode = WorkspaceMode.ATELIER
                 selection.enterLasso(SelectionAutoAction.FILL)
             }
+            QuickMenuAction.LASSO_ERASE -> {
+                activePopover = ActivePopover.NONE
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.ERASE)
+            }
         }
     }
     canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
@@ -1516,6 +1525,14 @@ private fun SketchScreenContent(
                     selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.FILL,
                 ) {
                     closeTools { runQuickAction(QuickMenuAction.LASSO_FILL) }
+                },
+                ToolEntry(
+                    WorkspaceTool.LASSO_ERASE,
+                    Icons.Default.AutoFixNormal,
+                    R.string.ux_lasso_erase_tool,
+                    selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.ERASE,
+                ) {
+                    closeTools { runQuickAction(QuickMenuAction.LASSO_ERASE) }
                 },
                 ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
@@ -1719,7 +1736,8 @@ private fun SketchScreenContent(
             ActivePopover.BRUSHES -> {
                 Column {
                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    BrushPopover(
+                    ProvideBrushPreviewRenderer {
+                        BrushPopover(
                         selectedBrushId = activeBrush,
                         selectedCustomBrushId = activeCustomBrushId,
                         isEraserActive = isEraserSelected,
@@ -1797,6 +1815,7 @@ private fun SketchScreenContent(
                         onImportCustomBrush = {
                             importBrushLauncher.launch(arrayOf("*/*"))
                         },
+                        onExportBrushPack = exportBrushPack,
                         isAtelierMode = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspaceMode),
                         deviceClass = deviceClass ?: DeviceClass.MODEST,
                         selectedExtendedBrushId = activeExtendedBrushId,
@@ -1818,6 +1837,7 @@ private fun SketchScreenContent(
                             haptic.pulseClick()
                         },
                     )
+                    }
                 }
             }
             ActivePopover.ERASER -> {
@@ -2262,6 +2282,7 @@ private fun SketchScreenContent(
                 selection.enterLasso(SelectionAutoAction.SELECT)
             }
             ShortcutAction.TOOL_LASSO_FILL -> runQuickAction(QuickMenuAction.LASSO_FILL)
+            ShortcutAction.TOOL_LASSO_ERASE -> runQuickAction(QuickMenuAction.LASSO_ERASE)
             ShortcutAction.TOOL_TEXT -> atelierActions.onOpenTextTool()
             ShortcutAction.BRUSH_SMALLER -> {
                 radiusPx = KeyboardShortcuts.stepBrushSize(
@@ -2561,23 +2582,25 @@ private fun SketchScreenContent(
                         PopoverContent(popover)
                     }
 
-                    SketchBrushEditor(
-                        brushEditorTargetState = brushEditorTargetState,
-                        activeBrushState = activeBrushState,
-                        activeCustomBrushIdState = activeCustomBrushIdState,
-                        activeExtendedBrushIdState = activeExtendedBrushIdState,
-                        isEraserSelectedState = isEraserSelectedState,
-                        activePopoverState = activePopoverState,
-                        radiusPxState = radiusPxState,
-                        opacityState = opacityState,
-                        selectedColorState = selectedColorState,
-                        customBrushesState = customBrushesState,
-                        localBrushAdjustments = localBrushAdjustments,
-                        customBrushStore = customBrushStore,
-                        msgLimitReached = msgLimitReached,
-                        showToast = { showToast(it) },
-                        callbacks = callbacks,
-                    )
+                    ProvideBrushPreviewRenderer {
+                        SketchBrushEditor(
+                            brushEditorTargetState = brushEditorTargetState,
+                            activeBrushState = activeBrushState,
+                            activeCustomBrushIdState = activeCustomBrushIdState,
+                            activeExtendedBrushIdState = activeExtendedBrushIdState,
+                            isEraserSelectedState = isEraserSelectedState,
+                            activePopoverState = activePopoverState,
+                            radiusPxState = radiusPxState,
+                            opacityState = opacityState,
+                            selectedColorState = selectedColorState,
+                            customBrushesState = customBrushesState,
+                            localBrushAdjustments = localBrushAdjustments,
+                            customBrushStore = customBrushStore,
+                            msgLimitReached = msgLimitReached,
+                            showToast = { showToast(it) },
+                            callbacks = callbacks,
+                        )
+                    }
 
                     SketchSandboxPills(
                         onboardingState = onboardingState,

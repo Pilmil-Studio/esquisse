@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Gomme</string>
+    <string name="aids_vector_eraser_hint">Touchez un trait pour l’effacer jusqu’aux intersections</string>
+    <string name="aids_vector_erased">Portion effacée</string>
+    <string name="aids_vector_color">Couleur</string>
+    <string name="aids_vector_point_add">Point +</string>
+    <string name="aids_vector_point_remove">Point −</string>
+    <string name="aids_vector_simplify">Simplifier</string>
+    <string name="aids_comic_title">Planches</string>
+    <string name="aids_comic_show">Planche</string>
+    <string name="aids_comic_cols">Colonnes</string>
+    <string name="aids_comic_rows">Rangées</string>
+    <string name="aids_comic_bleed">Fond perdu</string>
+    <string name="aids_comic_gutter">Gouttière</string>
+    <string name="aids_comic_manga">Sens manga</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Ombrage</string>
+    <string name="aids_shadow_light">Lumière</string>
+    <string name="aids_shadow_distance">Portée</string>
+    <string name="aids_shadow_apply">Ombrer</string>
+    <string name="aids_shadow_done">Calque d’ombre ajouté</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Process-book</string>
+    <string name="aids_book_export">Exporter</string>
+    <string name="aids_book_palette">Palette</string>
+    <string name="aids_book_step">Étape %1$d</string>
+    <string name="aids_book_done">Process-book enregistré</string>
+    <string name="aids_vector_too_dense">Trop de traits ici pour la gomme d’intersection</string>
+    <string name="aids_vector_eraser_incomplete">Des traits trop denses n’ont pas été coupés</string>
+</resources>

@@ -19,6 +19,10 @@ Les compteurs `esq.tipX` et `esq.tipY` suivent le centre du dernier tampon soumi
 
 Vérifier aussi QuickShape, l'annulation et le refus sur calque verrouillé avec le réglage de vibration au toucher actif puis désactivé.
 
+## Comparer le rejet de paume
+
+Dans la variante `mesure`, mettre `paume_contact=0` puis `paume_contact=1` dans `Android/data/fr.esquisse.app.mesure/files/diag.txt` et rouvrir le feuillet à chaque changement. Garder la même sensibilité de paume et les mêmes réglages pour chaque passage. Compter séparément les marques involontaires et les points ou traits courts perdus. Répéter avec le bord de la main posé, des points au doigt, un appui long pour la pipette et un geste à deux doigts. Sur un appareil compatible avec un stylet actif, répéter les points au stylet, paume posée puis levée. L’option expérimentale complète le seuil de taille par l’étalement du contact dans la fenêtre provisoire.
+
 ## Plafond physique de 50 ms
 
 Filmer à cadence constante le doigt ou le stylet et l’écran dans le même plan. Garder les fonctions sollicitées actives. À l’attaque, relever la première image du geste puis celle où la pointe apparaît. En mouvement continu, relever le passage du doigt ou du stylet puis celui de la pointe au même repère. Répéter sur toile simple et chargée.

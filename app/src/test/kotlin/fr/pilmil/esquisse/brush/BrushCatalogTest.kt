@@ -23,13 +23,27 @@ class BrushCatalogTest {
     }
 
     @Test
-    fun `every family has essential and extended brushes`() {
+    fun `every family has essential and four extended brushes`() {
         for (family in BrushFamily.entries) {
             val essentialInFamily = ALL_BRUSHES.filter { BrushCatalog.familyOfPreset(it.id) == family }
             val extendedInFamily = BrushCatalog.ATELIER_EXTENDED_BRUSHES.filter { it.family == family }
             assertTrue("Famille essentielle vide : $family", essentialInFamily.isNotEmpty())
-            assertTrue("Famille étendue vide : $family", extendedInFamily.isNotEmpty())
+            assertEquals("4 brosses étendues attendues pour $family", 4, extendedInFamily.size)
         }
+        assertEquals(16, BrushCatalog.ATELIER_EXTENDED_BRUSHES.size)
+    }
+
+    @Test
+    fun `carnet core brush set stays light and preserves legacy esqbrush decoding`() {
+        assertEquals(7, BrushCatalog.CARNET_CORE_BRUSH_IDS.size)
+        assertTrue(BrushCatalog.CARNET_CORE_BRUSH_IDS.all { BrushCatalog.isProtectedPreset(it) })
+        // Ancien format .esqbrush v1 minimal (sans champ dynamique).
+        val legacyJson = """{"version":1,"nom":"Mon crayon","base":0,"grain":0.7,"durete":0.6,"pointeSeche":true}"""
+        val decoded = checkNotNull(CustomBrushStore.decodeEsqBrush(legacyJson))
+        assertEquals("Mon crayon", decoded.name)
+        assertEquals(EsquisseConstants.BRUSH_PENCIL, decoded.basePresetId)
+        assertEquals(0.7f, decoded.adjustment.grain ?: -1f, 0.001f)
+        assertEquals(fr.pilmil.esquisse.prefs.BrushTipShape.DRY, decoded.adjustment.tipShape)
     }
 
     @Test

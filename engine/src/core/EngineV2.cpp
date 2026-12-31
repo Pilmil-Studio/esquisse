@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "core/LiquifyKernel.hpp"
 #include "selection/FlatIndexAsset.hpp"
 
 #include <algorithm>
@@ -1325,7 +1326,8 @@ int Engine::readCompositePatch(int x, int y, int w, int h, std::uint8_t* out) {
 
 int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                         float tolerance, int gapPx, bool referenceAll,
-                        bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask) {
+                        bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask,
+                        int underPx) {
     noteSourceEdit(layerId);
     const int layerIdx = findLayerIndex(layerId);
     if (layerIdx < 0 || (targetMask && !hasMask(layers_[static_cast<std::size_t>(layerIdx)]))) {
@@ -1640,6 +1642,44 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
         outputMask = dilatedMask.get();
     }
 
+    // « Sous le trait » : pas à pas depuis le bord de la zone, à travers les seuls pixels de barrière (le trait et son
+    // lissage), peints derrière eux. Jamais dans un masque ni sous un verrou alpha.
+    std::unique_ptr<SparseTileBitmask> underMask;
+    if (underPx > 0 && !targetMask && !layers_[static_cast<std::size_t>(layerIdx)].alpha_lock) {
+        underMask = std::make_unique<SparseTileBitmask>(txCount, tyCount);
+        std::vector<std::pair<int, int>> front;
+        for (int ty = 0; ty < tyCount; ++ty) {
+            for (int tx = 0; tx < txCount; ++tx) {
+                const TileBits* bits = outputMask->getTile(tx, ty);
+                if (bits == nullptr) continue;
+                for (int y = ty * kTileSize; y < std::min(ch, (ty + 1) * kTileSize); ++y) {
+                    for (int x = tx * kTileSize; x < std::min(cw, (tx + 1) * kTileSize); ++x) {
+                        if (bits->get(x - tx * kTileSize, y - ty * kTileSize) &&
+                            ((x > 0 && !outputMask->get(x - 1, y)) || (x + 1 < cw && !outputMask->get(x + 1, y)) ||
+                             (y > 0 && !outputMask->get(x, y - 1)) || (y + 1 < ch && !outputMask->get(x, y + 1)))) {
+                            front.emplace_back(x, y);
+                        }
+                    }
+                }
+            }
+        }
+        for (int step = 0; step < underPx && !front.empty(); ++step) {
+            std::vector<std::pair<int, int>> next;
+            for (const auto& [x, y] : front) {
+                const std::pair<int, int> around[4] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+                for (const auto& [nx, ny] : around) {
+                    if (nx < 0 || ny < 0 || nx >= cw || ny >= ch || outputMask->get(nx, ny) || underMask->get(nx, ny) ||
+                        pixelMatchesAt(nx, ny)) {
+                        continue;
+                    }
+                    underMask->set(nx, ny);
+                    next.emplace_back(nx, ny);
+                }
+            }
+            front.swap(next);
+        }
+    }
+
     const std::uint8_t fillA = static_cast<std::uint8_t>((argb >> 24) & 0xFFu);
     const std::uint8_t rawR = static_cast<std::uint8_t>((argb >> 16) & 0xFFu);
     const std::uint8_t rawG = static_cast<std::uint8_t>((argb >> 8) & 0xFFu);
@@ -1700,7 +1740,8 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
         const int y1 = std::min(ch, y0 + kTileSize);
         for (int tx = 0; tx < txCount; ++tx) {
             const TileBits* bits = outputMask->getTile(tx, ty);
-            if (bits == nullptr) {
+            const TileBits* under = underMask ? underMask->getTile(tx, ty) : nullptr;
+            if (bits == nullptr && under == nullptr) {
                 continue;
             }
             const std::uint8_t* selMask = nullptr;
@@ -1726,7 +1767,8 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
                 const int ly = y - y0;
                 for (int x = x0; x < x1; ++x) {
                     const int lx = x - x0;
-                    if (!bits->get(lx, ly)) {
+                    const bool inside = bits != nullptr && bits->get(lx, ly);
+                    if (!inside && (under == nullptr || !under->get(lx, ly))) {
                         continue;
                     }
                     std::uint8_t* dst = scratchTileA_.data() +
@@ -1748,7 +1790,14 @@ int Engine::executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t
                             pb = pixel_math::mul255(rawB, pa);
                         }
                     }
-                    if (alphaLock) {
+                    if (!inside) {   // derrière le trait : il garde sa couleur
+                        const auto room = static_cast<std::uint8_t>(255u - dst[3]);
+                        const std::uint8_t behind[4] = {pr, pg, pb, pa};
+                        for (int c = 0; c < 4; ++c) {
+                            dst[c] = static_cast<std::uint8_t>(
+                                std::min(255, dst[c] + pixel_math::mul255(behind[c], room)));
+                        }
+                    } else if (alphaLock) {
                         pixel_math::blendSourceOverAlphaLock(dst, pr, pg, pb, pa);
                     } else {
                         pixel_math::blendSourceOver(dst, pr, pg, pb, pa);
@@ -1834,6 +1883,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     fp.gapPx = gapPx;
     fp.referenceAll = referenceAll;
     fp.selection = selection_;   // peindre dans la sélection : v3 du FILL si une sélection existe
+    fp.underPx = maskTarget ? 0 : static_cast<std::uint8_t>(fillUnderPx_);
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::FILL, encodeFill(fp), &seq);
@@ -1842,7 +1892,7 @@ int Engine::fill(float cx, float cy, std::uint32_t argb, float tolerance, int ga
     }
 
     const int rc = executeFill(carrier, cx, cy, argb, tolerance, gapPx, referenceAll, true, true, selection_,
-                               maskTarget);
+                               maskTarget, fp.underPx);
     if (rc != ES_OK) {
         return rc;
     }
@@ -2010,6 +2060,7 @@ int Engine::selectionMagicWand(float cx, float cy, float tolerance, int gapPx, b
 }
 
 void Engine::clearLiquifySession() noexcept {
+    discardLiquifyPreview();
     liquifySessionActive_ = false;
     liquifyLayerId_ = 0;
     liquifyRefTiles_.clear();
@@ -2061,7 +2112,8 @@ int Engine::liquifyEndSession() {
     return ES_OK;
 }
 
-int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints) {
+int Engine::checkLiquify(int mode, float radiusPx, float strength, const float* xy, const float* pressure,
+                         int nPoints) const {
     if (!docOpen_ || !tileStore_ || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -2079,6 +2131,17 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
     for (int i = 0; i < nPoints * 2; ++i) {
         if (!std::isfinite(xy[i])) return ES_ERR_ARGUMENT;
     }
+    for (int i = 0; pressure != nullptr && i < nPoints; ++i) {
+        if (!(pressure[i] >= 0.0f && pressure[i] <= 1.0f)) return ES_ERR_ARGUMENT;
+    }
+    return ES_OK;
+}
+
+int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints,
+                          const float* pressure) {
+    discardLiquifyPreview();
+    const int checked = checkLiquify(mode, radiusPx, strength, xy, pressure, nPoints);
+    if (checked != ES_OK) return checked;
     if (mode == 4 && (!liquifySessionActive_ || liquifyLayerId_ != activeLayerId_)) {
         return ES_OK;   // hors session : repli sûr sans effet
     }
@@ -2091,6 +2154,10 @@ int Engine::liquifyStroke(int mode, float radiusPx, float strength, const float*
     rec.radiusPx = std::clamp(radiusPx, 4.0f, 512.0f);
     rec.strength = std::clamp(strength, 0.01f, 1.0f);
     rec.xy.assign(xy, xy + nPoints * 2);
+    // Au doigt (pression 1 partout), l'enregistrement reste celui d'avant la pression.
+    if (pressure != nullptr && std::any_of(pressure, pressure + nPoints, [](float p) { return p != 1.0f; })) {
+        rec.pressure.assign(pressure, pressure + nPoints);
+    }
     rec.selection = selection_;
 
     if (mode == 4) {
@@ -2188,7 +2255,6 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
         maxY = std::max(maxY, rec.xy[2 * i + 1]);
     }
     const float R = rec.radiusPx;
-    const float R2 = R * R;
     const int bx0 = std::max(0, static_cast<int>(std::floor(minX - R - 2.0f)));
     const int by0 = std::max(0, static_cast<int>(std::floor(minY - R - 2.0f)));
     const int bx1 = std::min(cw, static_cast<int>(std::ceil(maxX + R + 2.0f)));
@@ -2267,47 +2333,12 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
         }
     }
 
-    auto sampleSrc = [&](float sx, float sy, std::uint8_t out[4]) {
-        const int ix = static_cast<int>(std::floor(sx));
-        const int iy = static_cast<int>(std::floor(sy));
-        const float fx = sx - static_cast<float>(ix);
-        const float fy = sy - static_cast<float>(iy);
-        auto readPx = [&](int px, int py, float c[4]) {
-            if (px < 0 || px >= cw || py < 0 || py >= ch) {
-                c[0] = c[1] = c[2] = c[3] = 0.0f;
-                return;
-            }
-            const int tx = px / kTileSize;
-            const int ty = py / kTileSize;
-            if (tx < tx0 || tx > tx1 || ty < ty0 || ty > ty1) {
-                c[0] = c[1] = c[2] = c[3] = 0.0f;
-                return;
-            }
-            const auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
-            if (buf.empty()) {
-                c[0] = c[1] = c[2] = c[3] = 0.0f;
-                return;
-            }
-            const std::size_t p = (static_cast<std::size_t>(py - ty * kTileSize) * kTileSize +
-                                   static_cast<std::size_t>(px - tx * kTileSize)) * 4u;
-            c[0] = static_cast<float>(buf[p]);
-            c[1] = static_cast<float>(buf[p + 1u]);
-            c[2] = static_cast<float>(buf[p + 2u]);
-            c[3] = static_cast<float>(buf[p + 3u]);
-        };
-        float p00[4], p10[4], p01[4], p11[4];
-        readPx(ix, iy, p00);
-        readPx(ix + 1, iy, p10);
-        readPx(ix, iy + 1, p01);
-        readPx(ix + 1, iy + 1, p11);
-        const float w00 = (1.0f - fx) * (1.0f - fy);
-        const float w10 = fx * (1.0f - fy);
-        const float w01 = (1.0f - fx) * fy;
-        const float w11 = fx * fy;
-        for (int i = 0; i < 4; ++i) {
-            const float v = p00[i] * w00 + p10[i] * w10 + p01[i] * w01 + p11[i] * w11;
-            out[i] = static_cast<std::uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
-        }
+    const liquify::Job job{rec.mode, R, rec.strength, rec.xy.data(),
+                           rec.pressure.empty() ? nullptr : rec.pressure.data(), nPts};
+    const liquify::Window win{cw, ch, tx0, ty0, tx1, ty1};
+    auto source = [&](int tx, int ty) -> const std::uint8_t* {
+        const auto& buf = srcTiles[static_cast<std::size_t>(ty - ty0) * cacheCols + (tx - tx0)];
+        return buf.empty() ? nullptr : buf.data();
     };
 
     SelectionMaskCache selCache(rec.selection);
@@ -2353,90 +2384,9 @@ int Engine::executeLiquify(const LiquifyRecord& rec, bool recordUndo, bool updat
 
                     const std::size_t p = (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
                     std::uint8_t sampled[4];
-
-                    if (rec.mode == 4u) {
-                        const float sx = static_cast<float>(ox + lx) + 0.5f;
-                        const float sy = static_cast<float>(oy + ly) + 0.5f;
-                        float alpha = 0.0f;
-                        for (int i = 0; i < nPts; ++i) {
-                            const float px = rec.xy[2 * i];
-                            const float py = rec.xy[2 * i + 1];
-                            const float ddx = sx - px;
-                            const float ddy = sy - py;
-                            const float d2 = ddx * ddx + ddy * ddy;
-                            if (d2 < R2) {
-                                const float w = 1.0f - std::sqrt(d2) / R;
-                                const float f = w * w * rec.strength;
-                                alpha = 1.0f - (1.0f - alpha) * (1.0f - f);
-                            }
-                        }
-                        if (alpha <= 0.0f) {
-                            continue;
-                        }
-                        for (int c = 0; c < 4; ++c) {
-                            const float cur = static_cast<float>(dstTile[p + c]);
-                            const float refV = orig.empty() ? 0.0f : static_cast<float>(orig[p + c]);
-                            sampled[c] = static_cast<std::uint8_t>(
-                                std::clamp(std::lround(cur + (refV - cur) * alpha), 0L, 255L));
-                        }
-                    } else {
-                        float sx = static_cast<float>(ox + lx) + 0.5f;
-                        float sy = static_cast<float>(oy + ly) + 0.5f;
-
-                        // Applique les échantillons en ordre inverse pour le champ de déplacement inverse.
-                        if (rec.mode == 0) {
-                            for (int i = nPts - 1; i >= 1; --i) {
-                                const float dxSeg = rec.xy[2 * i] - rec.xy[2 * (i - 1)];
-                                const float dySeg = rec.xy[2 * i + 1] - rec.xy[2 * (i - 1) + 1];
-                                const float px = rec.xy[2 * i];
-                                const float py = rec.xy[2 * i + 1];
-                                const float ddx = sx - px;
-                                const float ddy = sy - py;
-                                const float d2 = ddx * ddx + ddy * ddy;
-                                if (d2 < R2) {
-                                    const float w = 1.0f - std::sqrt(d2) / R;
-                                    const float falloff = w * w * rec.strength;
-                                    sx -= dxSeg * falloff;
-                                    sy -= dySeg * falloff;
-                                }
-                            }
-                        } else {
-                            for (int i = nPts - 1; i >= 0; --i) {
-                                const float px = rec.xy[2 * i];
-                                const float py = rec.xy[2 * i + 1];
-                                const float ddx = sx - px;
-                                const float ddy = sy - py;
-                                const float d2 = ddx * ddx + ddy * ddy;
-                                if (d2 < R2 && d2 > 1e-4f) {
-                                    const float dist = std::sqrt(d2);
-                                    const float w = 1.0f - dist / R;
-                                    const float f = w * w * rec.strength * 0.35f;
-                                    if (rec.mode == 1) { // Bloat
-                                        sx -= ddx * f;
-                                        sy -= ddy * f;
-                                    } else if (rec.mode == 2) { // Pinch
-                                        sx += ddx * f;
-                                        sy += ddy * f;
-                                    } else { // Swirl
-                                        const float ang = f * 1.5f;
-                                        const float c = std::cos(ang);
-                                        const float s = std::sin(ang);
-                                        sx = px + ddx * c - ddy * s;
-                                        sy = py + ddx * s + ddy * c;
-                                    }
-                                }
-                            }
-                        }
-
-                        sampleSrc(sx - 0.5f, sy - 0.5f, sampled);
-                    }
-                    if (sm < 255u) {
-                        const std::uint8_t inv = static_cast<std::uint8_t>(255u - sm);
-                        for (int c = 0; c < 4; ++c) {
-                            sampled[c] = static_cast<std::uint8_t>(
-                                (sampled[c] * sm + dstTile[p + c] * inv + 127u) / 255u);
-                        }
-                    }
+                    static constexpr std::uint8_t kClear[4] = {0, 0, 0, 0};
+                    liquify::pixel(job, win, ox + lx, oy + ly, dstTile.data() + p,
+                                   orig.empty() ? kClear : orig.data() + p, sm, source, sampled);
                     if (std::memcmp(dstTile.data() + p, sampled, 4u) != 0) {
                         std::memcpy(dstTile.data() + p, sampled, 4u);
                         tileChanged = true;
@@ -2874,6 +2824,15 @@ int Engine::exportPsd(const char* path) {
     std::vector<formats::PsdLayerExport> psdLayers;
     psdLayers.reserve(layers_.size());
 
+    // Rangée de tuiles projetées : le PSD relit chaque bande par canal, sans ce cache 16 projections par tuile
+    // (4 canaux x 4 bandes), contre 4 avec. Partagée entre calques : une seule rangée en mémoire.
+    struct ProjectedRow {
+        int layer = -1;
+        int ty = -1;
+        std::vector<std::uint8_t> pixels;
+    };
+    auto projectedRow = std::make_shared<ProjectedRow>();
+
     for (int i = 0; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         formats::PsdLayerExport entry;
@@ -2922,7 +2881,7 @@ int Engine::exportPsd(const char* path) {
             entry.bottom = std::min(ch, (maxTy + 1) * kTileSize);
             const int lw = entry.right - entry.left;
             const int lLeft = entry.left;
-            entry.readBand = [this, lid, lLeft, lw, projection](int y0, int rows, std::uint8_t* outRgba) -> bool {
+            entry.readBand = [this, lid, lLeft, lw, projection, projectedRow, i](int y0, int rows, std::uint8_t* outRgba) -> bool {
                 std::memset(outRgba, 0, static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
                 std::vector<std::uint8_t> tpx(kTileBytes);
                 const int ty0 = y0 / kTileSize;
@@ -2932,10 +2891,19 @@ int Engine::exportPsd(const char* path) {
                 for (int ty = ty0; ty <= ty1; ++ty) {
                     const int ry0 = std::max(y0, ty * kTileSize);
                     const int ry1 = std::min(y0 + rows, (ty + 1) * kTileSize);
+                    if (projection && (projectedRow->layer != i || projectedRow->ty != ty)) {
+                        projectedRow->pixels.resize(static_cast<std::size_t>(tx1 - tx0 + 1) * kTileBytes);
+                        for (int tx = tx0; tx <= tx1; ++tx) {
+                            projection(tx, ty, projectedRow->pixels.data() + static_cast<std::size_t>(tx - tx0) * kTileBytes);
+                        }
+                        projectedRow->layer = i;
+                        projectedRow->ty = ty;
+                    }
                     for (int tx = tx0; tx <= tx1; ++tx) {
                         const TileKey k = makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty));
+                        const std::uint8_t* tile = tpx.data();
                         if (projection) {
-                            projection(tx, ty, tpx.data());
+                            tile = projectedRow->pixels.data() + static_cast<std::size_t>(tx - tx0) * kTileBytes;
                         } else {
                             if (tileStore_->state(k) == TileState::Empty) continue;
                             tileStore_->read(k, tpx.data());
@@ -2946,7 +2914,7 @@ int Engine::exportPsd(const char* path) {
                             const int ly = cy - ty * kTileSize;
                             for (int cx = rx0; cx < rx1; ++cx) {
                                 const int lx = cx - tx * kTileSize;
-                                const std::uint8_t* sp = tpx.data() + (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
+                                const std::uint8_t* sp = tile + (static_cast<std::size_t>(ly) * kTileSize + lx) * 4u;
                                 std::uint8_t* dp = outRgba + (static_cast<std::size_t>(cy - y0) * lw + (cx - lLeft)) * 4u;
                                 formats::premulToStraight(sp, dp);
                             }
@@ -2960,12 +2928,27 @@ int Engine::exportPsd(const char* path) {
     }
 
     std::vector<std::uint8_t> compTile(kTileBytes), layerTile(kTileBytes), clipTile(kTileBytes);
+    // Composite : même principe, une rangée de tuiles composée par canal au lieu d'une recomposition par bande.
+    std::vector<std::uint8_t> compRow;
+    int compTy = -1;
     auto composeBand = [&](int y0, int rows, std::uint8_t* outRgba) -> bool {
-        std::vector<std::uint8_t> stripPremul(static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows) * 4u);
-        composeStripRows(y0, rows, true, stripPremul.data(), compTile, layerTile, clipTile);
-        const std::size_t total = static_cast<std::size_t>(cw) * static_cast<std::size_t>(rows);
-        for (std::size_t p = 0; p < total; ++p) {
-            formats::premulToStraight(stripPremul.data() + p * 4u, outRgba + p * 4u);
+        const std::size_t stride = static_cast<std::size_t>(cw) * 4u;
+        for (int y = y0; y < y0 + rows;) {
+            const int ty = y / kTileSize;
+            const int top = ty * kTileSize;
+            const int end = std::min(y0 + rows, top + kTileSize);
+            if (ty != compTy) {
+                compRow.resize(stride * static_cast<std::size_t>(kTileSize));
+                composeStripRows(top, std::min(kTileSize, ch - top), true, compRow.data(), compTile, layerTile, clipTile);
+                compTy = ty;
+            }
+            for (; y < end; ++y) {
+                const std::uint8_t* src = compRow.data() + static_cast<std::size_t>(y - top) * stride;
+                std::uint8_t* dst = outRgba + static_cast<std::size_t>(y - y0) * stride;
+                for (std::size_t x = 0; x < stride; x += 4u) {
+                    formats::premulToStraight(src + x, dst + x);
+                }
+            }
         }
         return true;
     };

@@ -23,6 +23,7 @@ class KeyboardShortcutsTest {
         assertEquals(ShortcutAction.TOOL_ERASER, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_E, false, false, false))
         assertEquals(ShortcutAction.TOOL_LASSO, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_L, false, false, false))
         assertEquals(ShortcutAction.TOOL_LASSO_FILL, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_L, false, true, false))
+        assertEquals(ShortcutAction.TOOL_LASSO_ERASE, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_L, false, true, true))
         assertEquals(ShortcutAction.TOGGLE_FULLSCREEN, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_F11, false, false, false))
         assertNull(KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_M, false, false, false, isRepeat = true))
         assertEquals(ShortcutAction.BRUSH_LARGER, KeyboardShortcuts.resolveShortcut(KeyEvent.KEYCODE_RIGHT_BRACKET, false, false, false, isRepeat = true))

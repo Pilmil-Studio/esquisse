@@ -13,6 +13,7 @@ import fr.pilmil.esquisse.prefs.QuickMenuAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class StudioUiLogicTest {
     @Test
@@ -50,7 +51,8 @@ class StudioUiLogicTest {
             QuickGesture.SWIPE_FROM_BOTTOM to null,
         )
         assertEquals(1, SettingsSummary.activeGestures(bindings))
-        assertEquals("9.3", SettingsSummary.palmMm(9.26f))
+        assertEquals("9.3", SettingsSummary.palmMm(9.26f, Locale.US))
+        assertEquals("9,3", SettingsSummary.palmMm(9.26f, Locale.FRENCH))
     }
 
     @Test

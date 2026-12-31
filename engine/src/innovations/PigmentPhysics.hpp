@@ -5,7 +5,7 @@
 
 namespace esquisse {
 
-/// Piste 1 : Mélange pigmentaire spectral Kubelka-Munk 4 bandes (sRGB <-> 4 bandes spectrales).
+/// Piste 1 : Mélange pigmentaire spectral Kubelka-Munk 4 bandes (pixel_math::spectralMix).
 struct SpectralMix {
     static std::uint32_t mixRgba(std::uint32_t rgbaA, std::uint32_t rgbaB, float weight);
 };
@@ -19,6 +19,8 @@ struct ActivePaper {
 
 /// Piste 10 : Brosses à accumulation sèche et grattage multi-passages.
 struct DryAccumulation {
+    // Part du dépôt selon le temps passé sur place : 0,35 en passant vite, 1 à partir de 800 ms.
+    static float dwellFactor(std::uint32_t dwellMs) noexcept;
     static std::uint8_t applyPass(std::uint8_t currentAlpha, float coverage,
                                   std::uint32_t dwellMs, float grain, bool scratchMode);
 };

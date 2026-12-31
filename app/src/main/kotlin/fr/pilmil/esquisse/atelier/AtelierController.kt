@@ -67,6 +67,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import fr.pilmil.esquisse.ui.VariantPreviewLoader
+import fr.pilmil.esquisse.ui.VariantSideBySideModel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -87,7 +89,11 @@ data class FillSettings(
     val tolerance: Float = 0.15f,
     val gapPx: Int = 0,
     val referenceAll: Boolean = false,
-)
+    /** Le remplissage se glisse sous le bord du trait. */
+    val underLine: Boolean = false,
+) {
+    val underPx: Int get() = if (underLine) 2 else 0
+}
 
 enum class ExportFormat(val ext: String, val mime: String) {
     ORA("ora", "image/openraster"),
@@ -189,6 +195,7 @@ class AtelierController(
 
     /** Réglages, calques de réglage et texte, tampon de clonage, aperçu motif, opérations sur la toile. */
     val studio = StudioOps(this, view, context, feuillet)
+    val aids = StudioAids(this, view, context, feuillet)
 
     private val cancelFlag = AtomicBoolean(false)
     private val refreshQueued = AtomicBoolean(false)
@@ -265,6 +272,7 @@ class AtelierController(
     private fun applyTo(e: EsquisseEngine) {
         val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
         e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
+        e.setSymmetryOrganic(display.organic)
         e.setPresentOptions(
             paperArgb, paperGrain, display.grayscale, display.gridType, display.gridSpacing,
             DisplayOptions.GRID_COLOR_ARGB,
@@ -591,6 +599,29 @@ class AtelierController(
         }
     }
 
+    /** Gomme d'intersection au point touché ; la sélection est abandonnée, les indices de chemins changent. */
+    fun eraseVectorIntersection(cx: Float, cy: Float, tolerancePx: Float, onErased: () -> Unit) {
+        val lid = vectorEdit.layerId
+        if (!vectorEdit.active || lid <= 0) return
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.vectorEraseIntersection(lid, cx, cy, tolerancePx)
+            postMain {
+                if (rc > 0) {
+                    if (vectorEdit.active && vectorEdit.layerId == lid) {
+                        vectorEdit = VectorEditState(active = true, layerId = lid)
+                    }
+                    onErased()
+                    onSuccess(str(R.string.aids_vector_erased), true)
+                } else if (rc == EsquisseConstants.ES_ERR_LIMIT) {
+                    onWarning(str(R.string.aids_vector_too_dense))
+                } else if (rc < 0) {
+                    report(rc)
+                }
+            }
+            if (rc > 0) refreshLayers()
+        }
+    }
+
     fun removeSelectedVectorPath() {
         val st = vectorEdit
         if (!st.active || st.layerId <= 0 || st.pathIndex < 0 || refuseLocked(st.layerId)) return
@@ -640,6 +671,146 @@ class AtelierController(
         layerOp(success = R.string.sheet_link_detached, undoable = false) { e ->
             val rc = e.detachLinkedRaster(id)
             if (rc == EsquisseConstants.ES_OK) e.docCheckpoint() else rc
+        }
+    }
+
+    private val variantPreviewLoader = VariantPreviewLoader<Bitmap>()
+
+    /**
+     * Rend l'aperçu d'une variante sans jamais ouvrir un second moteur sur le feuillet courant :
+     * - feuillet ouvert : export depuis le moteur actif (`callOnEngine` + `exportBand`) ;
+     * - autre feuillet : `HeadlessSheetBands` sérialisé sous `Mutex`.
+     */
+    suspend fun renderVariantPreview(
+        entry: FeuilletEntry,
+        maxSide: Int = VariantSideBySideModel.MAX_PREVIEW_SIDE,
+    ): Bitmap? = variantPreviewLoader.load(
+        entryId = entry.meta.id,
+        currentId = feuillet.meta.id,
+        renderCurrent = {
+            withContext(Dispatchers.Default) {
+                val (outW, outH) = VariantSideBySideModel.previewSize(
+                    view.canvasWidthPx,
+                    view.canvasHeightPx,
+                    maxSide,
+                )
+                if (outW <= 0 || outH <= 0) return@withContext null
+                val scale = outW.toFloat() / view.canvasWidthPx.toFloat()
+                val raw = ByteArray(outW * outH * 4)
+                val rc = callOnEngine { e -> e.exportBand(scale, 0, outH, raw) }
+                if (rc == null || rc < 0) return@withContext null
+                bitmapFromRawRgba(raw, outW, outH)
+            }
+        },
+        renderClosed = {
+            withContext(Dispatchers.IO) {
+                val bands = HeadlessSheetBands(entry)
+                try {
+                    val (outW, outH) = VariantSideBySideModel.previewSize(bands.width, bands.height, maxSide)
+                    if (outW <= 0 || outH <= 0) return@withContext null
+                    val scale = outW.toFloat() / bands.width.toFloat()
+                    val raw = ByteArray(outW * outH * 4)
+                    bands.readBand(scale, 0, outH, raw)
+                    bitmapFromRawRgba(raw, outW, outH)
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                } finally {
+                    bands.close()
+                }
+            }
+        },
+    )
+
+    private fun bitmapFromRawRgba(raw: ByteArray, width: Int, height: Int): Bitmap? = try {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+        }
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    /**
+     * Transfère une copie autonome d'un calque depuis une autre variante vers le feuillet ouvert,
+     * sans checkpoint forcé afin que l'opération reste immédiatement annulable et rétablissable.
+     */
+    fun transferLayerFromVariant(
+        sourceSheet: FeuilletEntry,
+        layer: LinkableLayer,
+        branchName: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (!VariantLayerTransfer.isValidSourceLayer(layer) || sourceSheet.meta.id == feuillet.meta.id) {
+            onDone(false)
+            return
+        }
+        val activeId = activeLayerId
+        val targetName = VariantLayerTransfer.formatTransferredLayerName(
+            layer = layer,
+            sourceLabel = branchName,
+            defaultLayerName = context.getString(R.string.layer_default_name, layer.rank),
+        )
+        view.runOnEngine(redraw = true) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val newId = e.addSheetLink(sourceSheet.dir.name, layer.id, index)
+            if (newId <= 0) {
+                postMain {
+                    report(newId)
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            val detachRc = e.detachLinkedRaster(newId)
+            if (detachRc != EsquisseConstants.ES_OK) {
+                e.undo()
+                postMain {
+                    onMessage(str(R.string.variants_transfer_failed))
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            e.layerSetName(newId, targetName)
+            e.layerSetActive(newId)
+            postMain {
+                activeLayerId = newId
+                view.notifyHistoryExtended()
+                refreshLayers()
+                onSuccess(str(R.string.variants_transfer_done), true)
+                onDone(true)
+            }
+        }
+    }
+
+    /** Audit structurel pré-export PSD/ORA exécuté sur le thread du moteur sans rien écrire. */
+    fun prepareExchangeExportAudit(
+        format: ExportFormat,
+        onReady: (fr.pilmil.esquisse.export.ExchangeExportAuditReport) -> Unit,
+    ) {
+        if (format != ExportFormat.PSD && format != ExportFormat.ORA) {
+            onReady(fr.pilmil.esquisse.export.ExchangeExportAuditReport(format, emptyList()))
+            return
+        }
+        view.runOnEngine { e ->
+            val tree = e.nodes()
+            val adjustIds = mutableSetOf<Int>()
+            val textIds = mutableSetOf<Int>()
+            val linkedIds = mutableSetOf<Int>()
+            for (node in tree) {
+                if (node.isGroup) continue
+                if (e.adjustLayerGet(node.id) != null) adjustIds.add(node.id)
+                else if (e.textLayerGet(node.id) != null) textIds.add(node.id)
+                if (e.sheetLink(node.id) != null) linkedIds.add(node.id)
+            }
+            val report = fr.pilmil.esquisse.export.ExchangeExportAudit.evaluate(
+                format = format,
+                nodes = tree,
+                adjustLayerIds = adjustIds,
+                textLayerIds = textIds,
+                linkedLayerIds = linkedIds,
+            )
+            postMain { onReady(report) }
         }
     }
 
@@ -1362,6 +1533,7 @@ class AtelierController(
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return
         view.runOnEngine(redraw = true) { e ->
+            e.setFillUnder(settings.underPx)
             val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
             postMain { report(rc) }
         }
@@ -1447,6 +1619,7 @@ class AtelierController(
 
             override fun fill(): Int = request?.let {
                 val s = it.settings
+                e.setFillUnder(s.underPx)
                 e.fill(it.cx, it.cy, it.argb or 0xFF000000.toInt(), s.tolerance, s.gapPx, s.referenceAll)
             } ?: EsquisseConstants.ES_ERR_STATE
 
@@ -1463,9 +1636,22 @@ class AtelierController(
         layerOp { it.fillPattern(patternId, scale, angleDeg, argb) }
     }
 
-    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
-        if (refuseIfLocked()) return
-        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
+    fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ) {
+        if (refuseIfLocked()) return studio.cancelLiquifyPreview()
+        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints, pressure)
+    }
+
+    /** Aperçu du geste en cours ; muet sur un calque verrouillé, le refus est dit au lever. */
+    fun liquifyPreview(mode: Int, radiusPx: Float, strength: Float, gesture: LiquifyGesture, done: () -> Unit) {
+        if (activeLayerLocked || activeLayerProjected) return done()
+        studio.liquifyPreview(mode, radiusPx, strength, gesture.xy(), gesture.count, gesture.pressures(), done)
     }
 
     /** [fontAssetName] : police livrée ou identifiant d'une police importée (voir `FontCatalog`). */

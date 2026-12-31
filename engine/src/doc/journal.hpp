@@ -93,6 +93,13 @@ std::vector<std::uint8_t> encodeProvenanceSession(const ProvenanceSessionPayload
 bool decodeProvenanceSession(const std::uint8_t* data, std::size_t size, ProvenanceSessionPayload& out);
 
 inline constexpr std::uint8_t kStrokeBeginVersionInput = 9;   // STROKE_BEGIN avec input_source_flags
+// Gomme qui coupe les chemins vectoriels : même charge utile que la version 9, seul le numéro la distingue.
+inline constexpr std::uint8_t kStrokeBeginVersionVectorCut = 10;
+inline constexpr std::uint8_t kStrokeBeginVersionStudio = 11; // version 9 suivie des réglages facultatifs
+constexpr bool strokeBeginHasInputFlags(std::uint8_t version) noexcept {
+    return version == kStrokeBeginVersionInput || version == kStrokeBeginVersionVectorCut ||
+           version == kStrokeBeginVersionStudio;
+}
 inline constexpr std::uint8_t kStrokeEndVersionKinematics = 3;
 
 /// STROKE_END v3 (19 octets) : version:u8, puis les champs dans l'ordre. Versions 1 et 2 : 1 octet, tout à zéro.

@@ -98,6 +98,7 @@ enum class QuickMenuAction {
     BRUSHES,
     FULLSCREEN,
     LASSO_FILL,
+    LASSO_ERASE,
     ;
 
     companion object {

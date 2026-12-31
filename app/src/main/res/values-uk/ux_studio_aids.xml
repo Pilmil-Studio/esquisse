@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Гумка</string>
+    <string name="aids_vector_eraser_hint">Торкніться лінії, щоб стерти її до перетинів</string>
+    <string name="aids_vector_erased">Відрізок стерто</string>
+    <string name="aids_vector_color">Колір</string>
+    <string name="aids_vector_point_add">Точка +</string>
+    <string name="aids_vector_point_remove">Точка −</string>
+    <string name="aids_vector_simplify">Спростити</string>
+    <string name="aids_comic_title">Сторінки коміксу</string>
+    <string name="aids_comic_show">Розкадрування</string>
+    <string name="aids_comic_cols">Стовпці</string>
+    <string name="aids_comic_rows">Рядки</string>
+    <string name="aids_comic_bleed">Виліт</string>
+    <string name="aids_comic_gutter">Проміжок</string>
+    <string name="aids_comic_manga">Порядок манґи</string>
+    <string name="aids_mm">%1$d мм</string>
+    <string name="aids_shadow_title">Тінювання</string>
+    <string name="aids_shadow_light">Світло</string>
+    <string name="aids_shadow_distance">Дальність</string>
+    <string name="aids_shadow_apply">Затінити</string>
+    <string name="aids_shadow_done">Шар тіні додано</string>
+    <string name="aids_px">%1$d пікс.</string>
+    <string name="aids_book_title">Книга процесу</string>
+    <string name="aids_book_export">Експорт</string>
+    <string name="aids_book_palette">Палітра</string>
+    <string name="aids_book_step">Крок %1$d</string>
+    <string name="aids_book_done">Книгу процесу збережено</string>
+    <string name="aids_vector_too_dense">Тут забагато ліній для стирання до перетинів</string>
+    <string name="aids_vector_eraser_incomplete">Деякі надто щільні лінії не розрізано</string>
+</resources>
