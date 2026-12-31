@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -49,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 
 private val BRUSH_SEARCH_SHAPE = RoundedCornerShape(4.dp)
-private val STUDIO_SELECTED_SURFACE = Color(0xFF55492F)
 
 /** Entrée rapide (favori ou récente) affichée dans la bande en tête de [BrushPopover]. */
 internal data class QuickBrushEntry(
@@ -61,7 +61,7 @@ internal data class QuickBrushEntry(
 
 /**
  * Champ de recherche compact (Procreate 5.4 / Infinite Painter) conforme aux règles UI Pilmil
- * (angles `4.dp`, zéro élévation, cible effacer `48.dp`, tokens `EsquisseColors.Studio*`).
+ * (angles `4.dp`, zéro élévation, cible effacer `48.dp`).
  */
 @Composable
 internal fun BrushSearchField(
@@ -77,10 +77,10 @@ internal fun BrushSearchField(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(BRUSH_SEARCH_SHAPE)
-            .background(EsquisseColors.StudioFloatingElevated)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(
                 1.dp,
-                if (query.isNotEmpty()) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                if (query.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 BRUSH_SEARCH_SHAPE,
             )
             .padding(start = 10.dp),
@@ -88,7 +88,7 @@ internal fun BrushSearchField(
         Icon(
             imageVector = Icons.Default.Search,
             contentDescription = null,
-            tint = EsquisseColors.StudioMutedLight,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Box(
@@ -100,7 +100,7 @@ internal fun BrushSearchField(
             if (query.isEmpty()) {
                 Text(
                     text = searchDesc,
-                    color = EsquisseColors.StudioMutedLight,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -110,8 +110,8 @@ internal fun BrushSearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp),
-                cursorBrush = SolidColor(EsquisseColors.StudioAccent),
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = searchDesc },
@@ -122,7 +122,7 @@ internal fun BrushSearchField(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = clearDesc,
-                    tint = EsquisseColors.StudioMutedLight,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -141,7 +141,7 @@ internal fun QuickBrushStrip(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
             text = header.uppercase(),
-            color = EsquisseColors.StudioMutedLight,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             letterSpacing = 0.08.em,
@@ -158,10 +158,10 @@ internal fun QuickBrushStrip(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .clip(BRUSH_SEARCH_SHAPE)
-                        .background(if (item.isSelected) STUDIO_SELECTED_SURFACE else EsquisseColors.StudioFloatingElevated)
+                        .background(if (item.isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                         .border(
                             width = 1.dp,
-                            color = if (item.isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                            color = if (item.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             shape = BRUSH_SEARCH_SHAPE,
                         )
                         .semantics { selected = item.isSelected }
@@ -173,7 +173,7 @@ internal fun QuickBrushStrip(
                 ) {
                     Text(
                         text = item.label,
-                        color = if (item.isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+                        color = if (item.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         fontSize = 12.sp,
                         fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -182,7 +182,7 @@ internal fun QuickBrushStrip(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StudioBorder)
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -206,7 +206,7 @@ internal fun BrushFavoriteButton(
         Icon(
             imageVector = if (isFavorite) Icons.Filled.Star else StarOutlineIcon,
             contentDescription = desc,
-            tint = if (isFavorite) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
     }

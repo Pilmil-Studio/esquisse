@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +46,6 @@ import fr.pilmil.esquisse.color.SpectralMixer
 import kotlin.math.roundToInt
 
 private val ETAT_ART_SHAPE = RoundedCornerShape(4.dp)
-private val STUDIO_SELECTED_SURFACE = Color(0xFF55492F)
 
 /**
  * Sections repliables ajoutées à [ColorPopover] (état de l'art 2026) :
@@ -67,7 +67,7 @@ internal fun GamutMaskSection(
         "${stringResource(gamutPresetLabel(spec.preset))} · ${rot}° · $lock"
     }
 
-    HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StudioBorder)
+    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
     CollapsibleSection(
         title = stringResource(R.string.gamut_mask_header),
         summary = summary,
@@ -101,7 +101,7 @@ internal fun GamutMaskSection(
                 }
                 Text(
                     text = "$rotInt°",
-                    color = EsquisseColors.StudioPaperDefault,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f).semantics { contentDescription = "$rotationLabel $rotInt°" },
@@ -152,7 +152,7 @@ internal fun SpectralMixerSection(
     val mixed = SpectralMixer.mixPair(colorA, colorB, ratio)
     val ratioPct = (ratio.coerceIn(0f, 1f) * 100f).roundToInt()
 
-    HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StudioBorder)
+    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
     CollapsibleSection(
         title = stringResource(R.string.spectral_mixer_header),
         summary = "${colorHex(mixed)} · $ratioPct %",
@@ -160,7 +160,7 @@ internal fun SpectralMixerSection(
     ) {
         Text(
             text = stringResource(R.string.spectral_mixer_wells).uppercase(),
-            color = EsquisseColors.StudioMutedLight,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             letterSpacing = 0.08.em,
@@ -181,7 +181,7 @@ internal fun SpectralMixerSection(
                         .background(Color(argb))
                         .border(
                             width = if (isEndpoint) 2.dp else 1.dp,
-                            color = if (isEndpoint) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                            color = if (isEndpoint) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             shape = ETAT_ART_SHAPE,
                         )
                         .semantics {
@@ -212,7 +212,7 @@ internal fun SpectralMixerSection(
         }
         Text(
             text = stringResource(R.string.spectral_mixer_strip).uppercase(),
-            color = EsquisseColors.StudioMutedLight,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             letterSpacing = 0.08.em,
@@ -231,7 +231,7 @@ internal fun SpectralMixerSection(
                         .background(Color(argb))
                         .border(
                             width = if (isCurrent) 2.dp else 1.dp,
-                            color = if (isCurrent) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             shape = ETAT_ART_SHAPE,
                         )
                         .semantics {
@@ -257,7 +257,7 @@ internal fun SpectralMixerSection(
             }
             Text(
                 text = "$ratioPct %",
-                color = EsquisseColors.StudioPaperDefault,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 modifier = Modifier.weight(1f),
@@ -301,10 +301,10 @@ internal fun PilmilToolChip(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(ETAT_ART_SHAPE)
-            .background(if (isSelected) STUDIO_SELECTED_SURFACE else EsquisseColors.StudioFloatingElevated)
+            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
             .border(
                 width = 1.dp,
-                color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 shape = ETAT_ART_SHAPE,
             )
             .then(if (selected != null) Modifier.semantics { this.selected = isSelected } else Modifier)
@@ -313,7 +313,7 @@ internal fun PilmilToolChip(
     ) {
         Text(
             text = label,
-            color = if (isSelected) EsquisseColors.StudioAccent else EsquisseColors.StudioPaperDefault,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
         )

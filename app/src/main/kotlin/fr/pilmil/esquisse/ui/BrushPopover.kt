@@ -486,7 +486,7 @@ fun BrushPopover(
                                 Icon(
                                     Icons.Default.MoreVert,
                                     contentDescription = stringResource(R.string.ux_brush_options, custom.name),
-                                    tint = EsquisseColors.StudioPaperDefault,
+                                    tint = colors.onSurface,
                                 )
                             }
                         }
@@ -526,7 +526,7 @@ fun BrushPopover(
                     }
                 }
                 HorizontalDivider(
-                    color = EsquisseColors.StudioBorder,
+                    color = colors.outlineVariant,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
@@ -628,7 +628,7 @@ fun BrushPopover(
             if (!anyMatch && searchQuery.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.brush_search_empty),
-                    color = EsquisseColors.StudioMutedLight,
+                    color = colors.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                 )

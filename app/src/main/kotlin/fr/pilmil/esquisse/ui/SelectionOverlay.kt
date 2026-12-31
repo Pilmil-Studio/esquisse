@@ -58,10 +58,12 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -551,6 +553,7 @@ private fun WandToleranceSlider(controller: SelectionController) {
 /** Barre flottante de la transformation : Miroir horizontal, Miroir vertical, Annuler, Valider. */
 @Composable
 fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
     FloatingBar(modifier) {
         SelectionControls {
             BarButton(
@@ -577,7 +580,10 @@ fun TransformBar(controller: SelectionController, modifier: Modifier = Modifier)
                 stringResource(R.string.puppet_warp_toggle),
                 highlighted = controller.puppetMode,
                 description = stringResource(R.string.puppet_warp_toggle),
-            ) { controller.togglePuppetMode() }
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                controller.togglePuppetMode()
+            }
             BarButton(Icons.Default.Close, stringResource(R.string.action_cancel)) { controller.cancelTransform() }
             BarButton(Icons.Default.Check, stringResource(R.string.xf_apply), highlighted = true) {
                 controller.commitTransform()
@@ -653,6 +659,7 @@ private fun PuppetStepButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val borderColor = if (enabled) EsquisseColors.StudioBorder else EsquisseColors.StudioBorder.copy(alpha = 0.4f)
     val contentColor = if (enabled) EsquisseColors.StudioPaperDefault else EsquisseColors.StudioDimmed
     Box(
@@ -661,7 +668,10 @@ private fun PuppetStepButton(
             .size(48.dp)
             .clip(RoundedCornerShape(4.dp))
             .border(1.dp, borderColor, RoundedCornerShape(4.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .clearAndSetSemantics { contentDescription = description },
     ) {
         Text(
@@ -677,10 +687,12 @@ private fun PuppetStepButton(
 private fun FloatingBar(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         color = EsquisseColors.StudioFloatingBg,
-        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        shape = RoundedCornerShape(4.dp),
         modifier = modifier
             .widthIn(max = 560.dp)
-            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(20.dp)),
+            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(4.dp)),
     ) {
         val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
         Column(
