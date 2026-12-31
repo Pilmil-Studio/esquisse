@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">색상 기준</string>
+    <string name="brush_colour_per_stroke">획마다</string>
+    <string name="brush_colour_pressure">필압</string>
+    <string name="brush_colour_tilt">기울기</string>
+    <string name="brush_colour_speed">속도</string>
+    <string name="brush_colour_hue">색조 이동</string>
+    <string name="brush_colour_sat">채도 이동</string>
+    <string name="brush_colour_light">명도 이동</string>
+    <string name="brush_dual_grain">두 번째 끝 질감</string>
+    <string name="brush_dual_grain_scale">질감 크기</string>
+</resources>

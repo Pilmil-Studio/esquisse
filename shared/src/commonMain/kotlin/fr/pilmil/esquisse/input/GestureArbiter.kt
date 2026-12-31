@@ -82,6 +82,7 @@ class GestureArbiter(
     val longPressSlopPx: Float = DEFAULT_LONG_PRESS_SLOP_PX,
     val longPressSettleMs: Double = DEFAULT_LONG_PRESS_SETTLE_MS,
     val quickShapeHoldMs: Double = DEFAULT_QUICKSHAPE_HOLD_MS,
+    private val usePalmContactGrowth: Boolean = false,
 ) {
     interface Listener {
         fun onStrokeBegin(
@@ -180,6 +181,8 @@ class GestureArbiter(
     private var lastX = 0f
     private var lastY = 0f
     private var longPressArmed = false
+    private var initialTouchMajorPx = 0f
+    private var fingerMovedFromDown = false
 
     // Maintien après tracé (QuickShape) : dernier mouvement notable et état de la contrainte par un second doigt.
     private var motionAnchorX = 0f
@@ -336,6 +339,8 @@ class GestureArbiter(
                 mode = Mode.STROKE
                 activeStrokeTool = primaryTool
                 strokeStartMs = tMs
+                initialTouchMajorPx = touchMajor0
+                fingerMovedFromDown = false
                 val useEraser = primaryTool == PointerTool.ERASER ||
                     (primaryTool == PointerTool.STYLUS && isStylusPrimaryButton)
                 downX = sx0
@@ -501,17 +506,15 @@ class GestureArbiter(
                 } else if (mode == Mode.STROKE && activeStrokeTool.isStylusOrEraser()) {
                     listener.onStrokeMove()
                 } else if (mode == Mode.STROKE && (pointerCount == 1 || constraining)) {
-                    // Doigt immobile depuis la pose (pipette possible) : passé la fenêtre d'annulation, la surface de
-                    // contact qui grossit en appuyant n'est pas une paume (une paume s'aplatit dans les premières ms).
-                    val pressingStill = longPressArmed && tMs - strokeStartMs > cancelWindowMs
-                    if (primaryTool == PointerTool.FINGER && !pressingStill &&
-                        touchMajor0 > 0f && palmTouchMajorPx > 0f && touchMajor0 >= palmTouchMajorPx
+                    // Passée la pose, un doigt immobile qui appuie plus fort peut chercher la pipette.
+                    val provisional = tMs - strokeStartMs <= cancelWindowMs
+                    val pressingStill = longPressArmed && !provisional
+                    if (primaryTool == PointerTool.FINGER && !pressingStill && palmTouchMajorPx > 0f &&
+                        (touchMajor0 >= palmTouchMajorPx ||
+                            usePalmContactGrowth && provisional && !constraining &&
+                            spreadsInPlace(sx0, sy0, touchMajor0))
                     ) {
-                        if (tMs - strokeStartMs <= cancelWindowMs) {
-                            listener.onStrokeCancel()
-                        } else {
-                            listener.onStrokeEnd()
-                        }
+                        if (provisional) listener.onStrokeCancel() else listener.onStrokeEnd()
                         activeStrokeTool = PointerTool.UNKNOWN
                         mode = Mode.IGNORED
                         gestureEventObserver?.invoke(GestureEvent.PalmRejected)
@@ -626,6 +629,13 @@ class GestureArbiter(
         }
     }
 
+    private fun spreadsInPlace(x: Float, y: Float, touchMajorPx: Float): Boolean {
+        if (hypot(x - downX, y - downY) > longPressSlopPx * PALM_STILLNESS_FRACTION) fingerMovedFromDown = true
+        return !fingerMovedFromDown && initialTouchMajorPx > 0f &&
+            touchMajorPx >= palmTouchMajorPx * PALM_GROWN_THRESHOLD_FRACTION &&
+            touchMajorPx >= initialTouchMajorPx * PALM_GROWTH_RATIO
+    }
+
     private fun updateTwoFingerBaseline(sx0: Float, sy0: Float, sx1: Float, sy1: Float) {
         prevMidX = (sx0 + sx1) * 0.5f
         prevMidY = (sy0 + sy1) * 0.5f
@@ -651,6 +661,9 @@ class GestureArbiter(
         const val MAX_PALM_THRESHOLD_MM = 30.0f
         const val DEFAULT_PALM_THRESHOLD_MM = 18.0f
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 180f
+        private const val PALM_STILLNESS_FRACTION = 0.5f
+        private const val PALM_GROWN_THRESHOLD_FRACTION = 0.85f
+        private const val PALM_GROWTH_RATIO = 1.5f
 
         /** Convertit un diamètre physique en millimètres vers des pixels d'écran. */
         fun mmToPx(mm: Float, xdpi: Float): Float {

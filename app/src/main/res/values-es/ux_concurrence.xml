@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Caché de historial</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+
+
+    <string name="settings_section_stylus_palm">Lápiz y palma</string>
+    <string name="settings_section_gestures_aids">Gestos y ayudas</string>
+    <string name="settings_section_interface_hw">Interfaz y hardware</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Más pinceles</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Grafito 6B</string>
+    <string name="tool_atelier_technical_pen">Estilógrafo técnico</string>
+    <string name="tool_atelier_dry_ink_brush">Pincel tinta seca</string>
+    <string name="tool_atelier_impasto_gouache">Gouache empastado</string>
+    <string name="tool_atelier_sponge_texture">Textura esponja</string>
+
+    <string name="color_recent_header">RECIENTES</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lazo borrar</string>
+
+    <string name="variants_side_by_side">Lado a lado</string>
+    <string name="variants_mode_split">Dividido</string>
+    <string name="variants_mode_curtain">Cortina</string>
+    <string name="variants_transfer_layer">Transferir</string>
+    <string name="variants_transfer_title">Transferir capa</string>
+    <string name="variants_transfer_empty">No hay capas de píxeles para transferir.</string>
+    <string name="variants_transfer_done">Capa transferida. Se puede deshacer.</string>
+    <string name="variants_transfer_failed">Transferencia fallida.</string>
+    <string name="variants_transfer_pick_left">Izquierda</string>
+    <string name="variants_transfer_pick_right">Derecha</string>
+    <string name="variants_compare_reset">Restablecer</string>
+    <string name="variants_curtain_minus">-10 %</string>
+    <string name="variants_curtain_center">50 %</string>
+    <string name="variants_curtain_plus">+10 %</string>
+
+    <string name="export_audit_title_psd">Exportar PSD</string>
+    <string name="export_audit_title_ora">Exportar OpenRaster</string>
+    <string name="export_audit_intro">Elementos modificados o acoplados antes de escribir:</string>
+    <string name="export_audit_badge_flattened">ACOPLADO</string>
+    <string name="export_audit_badge_lost">PERDIDO</string>
+    <string name="export_audit_badge_adapted">ADAPTADO</string>
+    <string name="export_audit_proceed">Exportar</string>
+    <string name="export_audit_vectors">Capas vectoriales rasterizadas (%1$d)</string>
+    <string name="export_audit_adjustments">Capas de ajuste perdidas (%1$d)</string>
+    <string name="export_audit_texts">Capas de texto rasterizadas (%1$d)</string>
+    <string name="export_audit_linked">Capas vinculadas acopladas (%1$d)</string>
+    <string name="export_audit_ora_masks">Máscaras integradas en alfa (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Máscaras de grupo aplicadas a hijos (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Máscaras de capas vinculadas integradas (%1$d)</string>
+    <string name="export_audit_clipping">Máscaras de recorte integradas (%1$d)</string>
+    <string name="export_audit_disabled_masks">Máscaras desactivadas omitidas (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Grupos Pasar a través con opacidad reducida (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Modo Añadir (svg:plus) variable según visor (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Modo Añadir convertido en Sobreexponer lineal (%1$d)</string>
+    <string name="export_audit_blend_fallback">Modos no nativos convertidos a Normal (%1$d)</string>
+    <string name="variants_zoom_out">Zoom −</string>
+    <string name="variants_zoom_in">Zoom +</string>
+</resources>

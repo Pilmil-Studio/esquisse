@@ -141,7 +141,9 @@ static float computeDabCoverage(float2 local, float3 frame, int useFrame, int is
                                 int tipShape, float radius, float hardness,
                                 float contourNoise, float contourPhase,
                                 int dualTipShape, float dualTipScale, float dualTipStrength,
-                                int bitmapTipOn, texture2d<float> bitmapTip) {
+                                int bitmapTipOn, texture2d<float> bitmapTip,
+                                float2 canvasPos, float dualGrain, float dualGrainScale,
+                                texture2d<float> paper) {
     float dist = dabDistance(local, frame, useFrame, tipShape, radius);
     if (contourNoise > 0.0f) {
         float theta = (abs(local.x) < 1e-6f && abs(local.y) < 1e-6f) ? 0.0f : atan2(local.y, local.x);
@@ -163,6 +165,10 @@ static float computeDabCoverage(float2 local, float3 frame, int useFrame, int is
         int dualUseFrame = (isElliptical != 0 || dualTipShape != 0) ? 1 : 0;
         float dualDist = dabDistance(local, frame, dualUseFrame, dualTipShape, dualRadius);
         float dualCov = dabCoverage(dualDist, dualRadius, hardness);
+        if (dualGrain > 0.0f) {
+            float grain = paper.sample(kPaperSampler, canvasPos / (256.0f * dualGrainScale), level(0.0f)).r;
+            dualCov *= (1.0f - dualGrain) + dualGrain * grain;
+        }
         cov *= (1.0f - dualTipStrength) + dualTipStrength * dualCov;
     }
     return cov;
@@ -228,7 +234,8 @@ static float stampWetCov(DabVarying in, constant EsqStampUniforms& u,
                                    in.tipShape, in.radius, u.hardness,
                                    u.contourNoise, in.contourPhase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   in.canvasPos, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         return 0.0f;
     }
@@ -278,11 +285,8 @@ fragment WetJitterOut esq_stamp_wet_jitter_fs(DabVarying in [[stage_in]],
 // Trait : masque humide appliqué au calque actif
 // ---------------------------------------------------------------------------------------------
 
-static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
-    // Recalage sur la couleur du trait dans le bruit de quantification du dessous (cf. PixelMath.hpp).
-    float snapE = 0.75f / (255.0f * da);
-    float3 dstRaw = clamp(dst / da, 0.0f, 1.0f);
-    float3 dstSrgb = select(dstRaw, color, abs(dstRaw - color) <= float3(snapE));
+// Le dessous arrive recalé sur la couleur du trait dans son bruit de quantification (cf. PixelMath.hpp).
+static float3 pigmentChannels(float3 dstSrgb, float3 color, float t) {
     float3 rd = clamp(pow(dstSrgb, float3(2.2f)), float3(0.001f), float3(1.0f));
     float3 rs = clamp(pow(clamp(color, 0.0f, 1.0f), float3(2.2f)), float3(0.001f), float3(1.0f));
     float3 ksd = (1.0f - rd) * (1.0f - rd) / (2.0f * rd);
@@ -292,17 +296,53 @@ static float3 pigmentMix(float3 dst, float da, float3 color, float t) {
     return pow(rLin, float3(1.0f / 2.2f));
 }
 
-static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
+// Gomme « mie de pain » (cf. pixel_math::grainLift).
+static float grainLift(float a, float g) {
+    float over = max(0.0f, g - clamp(1.0f - a * 1.15f, 0.0f, 1.0f) + 0.15f);
+    float peaks = over * (0.5f + a) * clamp(over / 0.15f, 0.0f, 1.0f);
+    return clamp(max(0.2f * a * g, peaks) * min(1.0f, a * 10.0f), 0.0f, 1.0f);
+}
+
+// Mélange pigmentaire spectral (cf. pixel_math::spectralMix), sRGB 0..1.
+static float3 spectralLin(float3 x) {
+    return select(x / 12.92f, pow((x + 0.055f) / 1.055f, float3(2.4f)), x > float3(0.04045f));
+}
+static float4 spectralUp(float3 c) {
+    return float4(c.b, 0.6f * c.g + 0.4f * c.b, 0.6f * c.g + 0.4f * c.r, c.r);
+}
+static float3 spectralDown(float4 s) {
+    return float3(s.w, 0.5f * (s.y - 0.4f * s.x) / 0.6f + 0.5f * (s.z - 0.4f * s.w) / 0.6f, s.x);
+}
+static float3 spectralMix(float3 a, float3 b, float t) {
+    float3 la = spectralLin(clamp(a, 0.0f, 1.0f));
+    float3 lb = spectralLin(clamp(b, 0.0f, 1.0f));
+    float4 sa = clamp(spectralUp(la), 0.02f, 1.0f);
+    float4 sb = clamp(spectralUp(lb), 0.02f, 1.0f);
+    float4 ks = mix((1.0f - sa) * (1.0f - sa) / (2.0f * sa), (1.0f - sb) * (1.0f - sb) / (2.0f * sb), t);
+    float4 sm = 1.0f / (1.0f + ks + sqrt(ks * ks + 2.0f * ks));
+    float3 km = spectralDown(sm) + (1.0f - t) * (la - spectralDown(sa)) + t * (lb - spectralDown(sb));
+    float3 v = clamp(0.3f * mix(la, lb, t) + 0.7f * km, 0.0f, 1.0f);
+    return select(v * 12.92f, 1.055f * pow(v, float3(1.0f / 2.4f)) - 0.055f, v > float3(0.0031308f));
+}
+
+// Couleur d'un pigment (mode 1) ou spectrale (mode 2) sur un dessous non transparent.
+static float3 pigmentMix(float3 dst, float da, float3 color, float t, int mode) {
+    float snapE = 0.75f / (255.0f * da);
+    float3 dstRaw = clamp(dst / da, 0.0f, 1.0f);
+    float3 under = select(dstRaw, color, abs(dstRaw - color) <= float3(snapE));
+    return mode == 2 ? spectralMix(under, color, t) : pigmentChannels(under, color, t);
+}
+
+static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s, float3 color, float grain) {
     float wa = clamp(w * s.opacity, 0.0f, 1.0f);
     if (wa <= 0.0f) {
         return act;
     }
-    float3 color = s.color.rgb;
     if (s.erase != 0) {
         if (s.alphaLock != 0) {
             return act;
         }
-        return act * (1.0f - wa);
+        return act * (1.0f - (s.erase == 2 ? grainLift(wa, grain) : wa));
     }
     if (s.pigment != 0) {
         if (act.a <= 0.0f) {
@@ -311,7 +351,7 @@ static float4 applyWetToActive(float4 act, float w, constant EsqStroke& s) {
             }
             return float4(color * wa, wa);
         }
-        float3 rSrgb = pigmentMix(act.rgb, act.a, color, wa);
+        float3 rSrgb = pigmentMix(act.rgb, act.a, color, wa, s.pigment);
         float outA = (s.alphaLock != 0) ? act.a : (act.a + wa * (1.0f - act.a));
         return float4(rSrgb * outA, outA);
     }
@@ -354,6 +394,33 @@ static float4 sampleCloneTex(texture2d<float, access::read> cloneTex, int hasClo
     return cloneTex.read(uint2(sp));
 }
 
+// Trait en cours au pixel de toile p : même choix de source que la fusion (esq_commit_wet, esq_commit_pigment).
+static float4 applyStrokeToActive(float4 act, float w, uint2 p, int2 canvasSize,
+                                  constant EsqStroke& s, constant EsqLive& live,
+                                  texture2d<float, access::read> wetCol,
+                                  texture2d<float, access::read> cloneTex, float grain) {
+    if (live.useClone != 0) {
+        float a = clamp(w * s.opacity, 0.0f, 1.0f);
+        if (a <= 0.0f) {
+            return act;
+        }
+        float4 sr = a * sampleCloneTex(cloneTex, 1, canvasSize, live.tileableMode,
+                                       float2(p) + 0.5f + live.cloneOffset);
+        if (s.alphaLock != 0) {
+            return (act.a <= 0.0f) ? act : float4(sr.rgb * act.a + act.rgb * (1.0f - sr.a), act.a);
+        }
+        return sr + act * (1.0f - sr.a);
+    }
+    float3 color = s.color.rgb;
+    if (live.useWetCol != 0) {
+        float4 wc = wetCol.read(p);
+        if (wc.a > 1e-6f) {
+            color = clamp(wc.rgb / wc.a, 0.0f, 1.0f);
+        }
+    }
+    return applyWetToActive(act, w, s, color, grain);
+}
+
 // Fusion normale, gomme et clonage : mêmes résultats que le rendu CPU de référence.
 kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]],
                            texture2d<float, access::read> wet [[texture(1)]],
@@ -361,6 +428,7 @@ kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]]
                            texture2d<float, access::write> active [[texture(3)]],
                            texture2d<float, access::read> wetCol [[texture(4)]],
                            texture2d<float, access::read> cloneTex [[texture(5)]],
+                           texture2d<float, access::read> paper [[texture(6)]],
                            constant EsqCommitUniforms& u [[buffer(0)]],
                            uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -378,7 +446,7 @@ kernel void esq_commit_wet(texture2d<float, access::read> dstCopy [[texture(0)]]
         if (u.stroke.alphaLock != 0) {
             return;
         }
-        result = d * (1.0f - a);
+        result = d * (1.0f - (u.stroke.erase == 2 ? grainLift(a, paper.read(p & 255u).r) : a));
     } else if (u.useClone != 0) {
         float4 src = sampleCloneTex(cloneTex, u.hasCloneTex, u.canvasSize, u.tileableMode,
                                     float2(p) + 0.5f + u.cloneOffset);
@@ -439,7 +507,7 @@ kernel void esq_commit_pigment(texture2d<float, access::read> dstCopy [[texture(
         active.write(float4(color * t, t), p);
         return;
     }
-    float3 rSrgb = pigmentMix(d.rgb, d.a, color, t);
+    float3 rSrgb = pigmentMix(d.rgb, d.a, color, t, u.stroke.pigment);
     float outA = (u.stroke.alphaLock != 0) ? d.a : (d.a + t * (1.0f - d.a));
     active.write(float4(rSrgb * outA, outA), p);
 }
@@ -449,6 +517,7 @@ kernel void esq_stamp_clone(texture2d<float, access::read> dstCopy [[texture(0)]
                             texture2d<float, access::read> sel [[texture(2)]],
                             texture2d<float, access::write> active [[texture(3)]],
                             texture2d<float> bitmapTip [[texture(4)]],
+                            texture2d<float> paper [[texture(5)]],
                             constant EsqCloneUniforms& u [[buffer(0)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
@@ -461,7 +530,8 @@ kernel void esq_stamp_clone(texture2d<float, access::read> dstCopy [[texture(0)]
                                    u.tipShape, u.radius, u.hardness,
                                    u.contourNoise, contourPhase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   float2(p) + 0.5f, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         return;
     }
@@ -643,7 +713,11 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
                             texture2d<float, access::read> clipBase [[texture(4)]],
                             texture2d<float, access::write> dstOut [[texture(5)]],
                             texture2d<float, access::read> maskedLayer [[texture(6)]],
+                            texture2d<float, access::read> wetCol [[texture(7)]],
+                            texture2d<float, access::read> cloneTex [[texture(8)]],
+                            texture2d<float, access::read> paper [[texture(9)]],
                             constant EsqFinalUniforms& u [[buffer(0)]],
+                            constant EsqLive& live [[buffer(1)]],
                             uint2 gid [[thread_position_in_grid]]) {
     if (int(gid.x) >= u.size.x || int(gid.y) >= u.size.y) {
         return;
@@ -658,7 +732,9 @@ kernel void esq_final_begin(texture2d<float, access::read> below [[texture(0)]],
         return;
     }
     float4 col = (u.stage == 2) ? float4(0.0f) : below.read(p);
-    float4 act = applyWetToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), u.stroke);
+    float4 act = applyStrokeToActive(active.read(p), wetAt(wet, sel, u.hasSel, p), p,
+                                     int2(active.get_width(), active.get_height()), u.stroke, live,
+                                     wetCol, cloneTex, paper.read(p & 255u).r);
     if (u.maskTarget != 0) {
         act = maskedLayer.read(p) * act.r;
     }
@@ -858,7 +934,10 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
                                       texture2d<float, access::read> lift [[texture(6)]],
                                       texture2d<float> sel [[texture(7)]],
                                       texture2d<float, access::read> veil [[texture(8)]],
-                                      texture2d<float> maskedLayer [[texture(9)]]) {
+                                      texture2d<float> maskedLayer [[texture(9)]],
+                                      texture2d<float, access::read> wetCol [[texture(10)]],
+                                      texture2d<float, access::read> cloneTex [[texture(11)]],
+                                      constant EsqLive& live [[buffer(1)]]) {
     float2 canvasPos = in.uv * u.canvasSize;
     float3 col = u.paperColor.rgb;
     if (u.paperGrain > 0.0f) {
@@ -883,7 +962,11 @@ fragment float4 esq_present_canvas_fs(CanvasVarying in [[stage_in]],
         if (u.hasSel != 0) {
             w *= sel.sample(kSelSampler, in.uv).r;
         }
-        float4 act = applyWetToActive(active.sample(canvasSampler, in.uv), w, u.stroke);
+        int2 canvasSize = int2(u.canvasSize);
+        uint2 p = uint2(clamp(int2(floor(canvasPos)), int2(0), canvasSize - 1));
+        float4 act = applyStrokeToActive(active.sample(canvasSampler, in.uv), w, p, canvasSize, u.stroke, live,
+                                         wetCol, cloneTex,
+                                         paper.sample(kPaperSampler, (floor(canvasPos) + 0.5f) / 256.0f).r);
         if (u.maskTarget != 0) {
             act = maskedLayer.sample(canvasSampler, in.uv) * act.r;
         }
@@ -954,7 +1037,8 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
                                    in.tipShape, in.radius, u.hardness,
                                    u.contourNoise, phase,
                                    u.dualTipShape, u.dualTipScale, u.dualTipStrength,
-                                   u.bitmapTipOn, bitmapTip);
+                                   u.bitmapTipOn, bitmapTip,
+                                   in.canvasPos, u.dualGrain, u.dualGrainScale, paper);
     if (cov <= 0.0f) {
         discard_fragment();
     }
@@ -975,6 +1059,9 @@ fragment float4 esq_present_dabs_fs(DabVarying in [[stage_in]],
     }
     float c = clamp(cov * in.flow, 0.0f, 1.0f);
     float a = clamp(c * u.opacity, 0.0f, 1.0f);
+    if (u.grainLift >= 0.0f) {
+        a = grainLift(a, paper.sample(kPaperSampler, (floor(in.canvasPos) + 0.5f) / 256.0f).r) * u.grainLift;
+    }
     if (a <= 0.0f) {
         discard_fragment();
     }

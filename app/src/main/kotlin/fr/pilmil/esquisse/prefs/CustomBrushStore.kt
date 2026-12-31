@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.prefs
 
 import fr.pilmil.esquisse.engine.BrushDynamics
+import fr.pilmil.esquisse.engine.ColorShift
 import fr.pilmil.esquisse.engine.BrushOverrides
 import fr.pilmil.esquisse.engine.EsquisseConstants
 import fr.pilmil.esquisse.library.SimpleJson
@@ -281,7 +282,17 @@ class CustomBrushStore(private val file: File) {
                 out["doubleEchelle"] = d.dualTipScale
                 out["doubleForce"] = d.dualTipStrength
             }
+            if (d.strokeColor != n.strokeColor) out["couleurTrait"] = d.strokeColor.toList()
+            if (d.pressureColor != n.pressureColor) out["couleurPression"] = d.pressureColor.toList()
+            if (d.tiltColor != n.tiltColor) out["couleurInclinaison"] = d.tiltColor.toList()
+            if (d.speedColor != n.speedColor) out["couleurVitesse"] = d.speedColor.toList()
+            if (d.dualGrain != n.dualGrain) out["doubleGrain"] = d.dualGrain
+            if (d.dualGrainScale != n.dualGrainScale) out["doubleGrainEchelle"] = d.dualGrainScale
             if (d.pressureGamma != n.pressureGamma) out["gammaPression"] = d.pressureGamma
+            if (d.liftTaper != n.liftTaper) out["leveePointe"] = d.liftTaper
+            if (d.spectralMix) out["melangeSpectral"] = true
+            if (d.dryAccumulation) out["brosseSeche"] = true
+            if (d.wetEvolve) out["melangeEvolutif"] = true
             if (includeTip && d.bitmapTipId >= 0) out["pointeBitmap"] = d.bitmapTipId
             return out
         }
@@ -302,6 +313,15 @@ class CustomBrushStore(private val file: File) {
             val gamma = readBoundedFloat(
                 map["gammaPression"], BrushDynamics.GAMMA_MIN, BrushDynamics.GAMMA_MAX,
             ) ?: return null
+            val strokeColor = readColorShift(map["couleurTrait"], 0f) ?: return null
+            val pressureColor = readColorShift(map["couleurPression"], -1f) ?: return null
+            val tiltColor = readColorShift(map["couleurInclinaison"], -1f) ?: return null
+            val speedColor = readColorShift(map["couleurVitesse"], -1f) ?: return null
+            val dualGrain = readUnitFloat(map["doubleGrain"]) ?: return null
+            val grainScale = readBoundedFloat(
+                map["doubleGrainEchelle"], BrushDynamics.DUAL_GRAIN_SCALE_MIN, BrushDynamics.DUAL_GRAIN_SCALE_MAX,
+            ) ?: return null
+            val lift = readUnitFloat(map["leveePointe"]) ?: return null
             val dualShape = (map["doublePointe"] as? Number)?.toInt()?.takeIf { it in 0..3 }
             val tip = (map["pointeBitmap"] as? Number)?.toInt()?.takeIf { it >= 0 }
             val n = BrushDynamics.NEUTRAL
@@ -317,7 +337,26 @@ class CustomBrushStore(private val file: File) {
                 dualTipStrength = dualStrength.value ?: n.dualTipStrength,
                 pressureGamma = gamma.value ?: n.pressureGamma,
                 bitmapTipId = tip ?: n.bitmapTipId,
+                strokeColor = strokeColor,
+                pressureColor = pressureColor,
+                tiltColor = tiltColor,
+                speedColor = speedColor,
+                dualGrain = dualGrain.value ?: n.dualGrain,
+                dualGrainScale = grainScale.value ?: n.dualGrainScale,
+                liftTaper = lift.value ?: n.liftTaper,
+                spectralMix = map["melangeSpectral"] == true,
+                dryAccumulation = map["brosseSeche"] == true,
+                wetEvolve = map["melangeEvolutif"] == true,
             )
+        }
+
+        private fun ColorShift.toList(): List<Float> = listOf(hue, sat, light)
+
+        private fun readColorShift(raw: Any?, min: Float): ColorShift? {
+            if (raw == null) return ColorShift.NONE
+            val values = (raw as? List<*>)?.takeIf { it.size == 3 } ?: return null
+            val read = values.map { readBoundedFloat(it, min, 1f)?.value ?: return null }
+            return ColorShift(read[0], read[1], read[2])
         }
 
         private data class OptionalFloat(val value: Float?)

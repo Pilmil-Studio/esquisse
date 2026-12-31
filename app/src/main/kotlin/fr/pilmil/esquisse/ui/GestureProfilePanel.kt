@@ -85,6 +85,7 @@ internal fun GestureProfilePanel(
     val editing = profiles.byId(editingId) ?: profiles.profiles.first()
     var draft by remember(editing.id, editing.settings) { mutableStateOf(DrawingDraft(editing.settings)) }
     var dialog by remember { mutableStateOf<NameDialog?>(null) }
+    var calibrating by rememberSaveable { mutableStateOf(false) }
 
     Text(stringResource(R.string.ux_f_profiles_desc), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -106,6 +107,15 @@ internal fun GestureProfilePanel(
                 onProfilesChange(profiles.deleted(editing.id))
             }
         }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AtelierChip(stringResource(R.string.calib_start), false) { calibrating = true }
+        if (editing.calibration != null) {
+            AtelierChip(stringResource(R.string.calib_restore), false) { onProfilesChange(profiles.restored(editing.id)) }
+        }
+    }
+    if (calibrating) {
+        CalibrationDialog(profiles, onProfilesChange) { calibrating = false }
     }
     if (!profiles.canDelete) {
         Text(stringResource(R.string.ux_f_cannot_delete_last), color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)

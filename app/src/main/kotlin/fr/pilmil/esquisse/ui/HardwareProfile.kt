@@ -15,11 +15,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.CapacityProfile
 import fr.pilmil.esquisse.engine.DeviceClass
+import fr.pilmil.esquisse.engine.DeviceClassifier
 import fr.pilmil.esquisse.engine.DeviceProfile
 import fr.pilmil.esquisse.engine.MemoryBudget
 import fr.pilmil.esquisse.engine.MemoryBudgetResult
@@ -33,17 +35,22 @@ internal data class HardwareSummary(
     val advisedLayers: Int,
     val maxLayers: Int,
     val budgetMib: Int,
+    val cacheBudgetMib: Int = 8,
 ) {
     companion object {
-        fun of(deviceClass: DeviceClass?, capacity: CapacityProfile, budget: MemoryBudgetResult) = HardwareSummary(
-            deviceClass = deviceClass,
-            maxCanvasSide = capacity.maxCanvasSide,
-            canvasWidth = budget.canvasWidth,
-            canvasHeight = budget.canvasHeight,
-            advisedLayers = capacity.advisedLayers,
-            maxLayers = capacity.maxLayers,
-            budgetMib = (budget.totalCeilingBytes / MemoryBudget.MIB).toInt(),
-        )
+        fun of(deviceClass: DeviceClass?, capacity: CapacityProfile, budget: MemoryBudgetResult): HardwareSummary {
+            val perf = DeviceClassifier.profileFor(deviceClass ?: DeviceClass.MODEST)
+            return HardwareSummary(
+                deviceClass = deviceClass,
+                maxCanvasSide = capacity.maxCanvasSide,
+                canvasWidth = budget.canvasWidth,
+                canvasHeight = budget.canvasHeight,
+                advisedLayers = capacity.advisedLayers,
+                maxLayers = capacity.maxLayers,
+                budgetMib = (budget.totalCeilingBytes / MemoryBudget.MIB).toInt(),
+                cacheBudgetMib = (perf.undoRamBytes / MemoryBudget.MIB).toInt(),
+            )
+        }
     }
 }
 
@@ -101,6 +108,12 @@ internal fun HardwareProfileBlock(
             valueColor,
         )
         HardwareRow(
+            stringResource(R.string.hardware_cache),
+            stringResource(R.string.hardware_cache_value, summary.cacheBudgetMib),
+            labelColor,
+            valueColor,
+        )
+        HardwareRow(
             stringResource(R.string.hardware_memory),
             stringResource(R.string.hardware_memory_value, summary.budgetMib),
             labelColor,
@@ -117,6 +130,12 @@ private fun HardwareRow(label: String, value: String, labelColor: Color, valueCo
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     ) {
         Text(label, color = labelColor, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        Text(value, color = valueColor, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(
+            value,
+            color = valueColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

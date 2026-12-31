@@ -1,4 +1,5 @@
 #include "core/Engine.hpp"
+#include "innovations/JournalWorkflow.hpp"
 #include "core/Effects.hpp"
 #include "core/HistoryPreview.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
@@ -7,6 +8,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <ctime>
 #include <limits>
@@ -206,6 +208,11 @@ StrokeStyle makeStrokeStyle(int brush, const BrushParams& params, std::uint32_t 
     style.mixRatio = params.mixRatio;
     style.alphaLock = alphaLock;
     style.pigment = (brush == ES_BRUSH_WATERCOLOR);
+    style.spectral = params.spectralMix && !params.erase;
+    style.grainLift = params.grainLift && params.erase;
+    if (style.grainLift) {
+        style.grainStrength = 0.0f;
+    }
     return style;
 }
 
@@ -983,6 +990,83 @@ float Engine::sampleWetPickupAt(int layerId, float x, float y, float radius, dou
     }
     it->second.lastTouchSeq = ++wetTouchSeq_;
     return effectiveWet;
+}
+
+std::vector<WetSpot> Engine::wetSpotsOf(int layerId, double timestampMs) const {
+    std::vector<WetSpot> spots;
+    for (int ty = 0; ty < static_cast<int>(tilesY_); ++ty) {
+        for (int tx = 0; tx < static_cast<int>(tilesX_); ++tx) {
+            const auto it = wetTiles_.find(makeWetTileKey(layerId, tx, ty));
+            if (it == wetTiles_.end()) continue;
+            float wet = it->second.wetness;
+            const double elapsed = timestampMs - it->second.depositedMs;
+            if (it->second.hasTimestamp && elapsed >= 0.0 && elapsed < kWetDryTimeMs) {
+                wet = std::max(wet, static_cast<float>(1.0 - elapsed / kWetDryTimeMs));   // comme sampleWetPickupAt
+            }
+            const long level = std::lround(std::clamp(wet, 0.0f, 1.0f) * 255.0f);
+            if (level > 0 && spots.size() < kMaxWetSpots) {
+                spots.push_back(WetSpot{static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty),
+                                        static_cast<std::uint8_t>(level)});
+            }
+        }
+    }
+    return spots;
+}
+
+std::vector<Dab> Engine::evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
+                                         const BrushParams& params, float pickup, int tileableMode) const {
+    const int cw = static_cast<int>(cfg_.canvas_w);
+    const int ch = static_cast<int>(cfg_.canvas_h);
+    const bool wrapX = (tileableMode == 1 || tileableMode == 2);
+    const bool wrapY = (tileableMode == 1 || tileableMode == 3);
+    const auto pixel = [](float v, int size, bool wraps) {
+        const int i = static_cast<int>(std::floor(v));
+        return wraps ? ((i % size) + size) % size : std::clamp(i, 0, size - 1);
+    };
+    struct Branch {
+        float x = 0.0f, y = 0.0f, load = 0.0f;
+        bool started = false;
+    };
+    std::vector<Branch> state(static_cast<std::size_t>(std::max(1, branches)));
+    const float half = 6.0f * std::max(1.0f, params.baseRadius);
+    std::vector<Dab> out = dabs;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        Dab& d = out[i];
+        Branch& b = state[i % state.size()];
+        if (b.started) b.load *= std::exp2(-std::hypot(d.x - b.x, d.y - b.y) / half);
+        b.x = d.x;
+        b.y = d.y;
+        b.started = true;
+        const int tx = pixel(d.x, cw, wrapX) / static_cast<int>(kTileWidth);
+        const int ty = pixel(d.y, ch, wrapY) / static_cast<int>(kTileHeight);
+        for (const WetSpot& s : map) {
+            if (s.tx == tx && s.ty == ty) {
+                b.load = std::max(b.load, static_cast<float>(s.wetness) / 255.0f);
+                break;
+            }
+        }
+        d.flow *= std::clamp(std::max(params.mixRatio, pickup * b.load), 0.0f, 1.0f);
+    }
+    return out;
+}
+
+// En symétrie les tampons sont entrelacés (A0, B0, A1, B1) : l'estompe tire depuis le tampon précédent, donc chaque
+// branche passe à part, comme pour l'estompe symétrique, sinon elle prélèverait la peinture de l'autre côté.
+void Engine::stampEvolvingMix(const std::vector<Dab>& mixed, int branches, const StrokeStyle& style) {
+    if (branches <= 1) {
+        backend_->stampDirect(mixed.data(), static_cast<int>(mixed.size()), DirectParams{1.0f});
+        return;
+    }
+    std::vector<Dab> one;
+    one.reserve(mixed.size() / static_cast<std::size_t>(branches));
+    for (int b = 0; b < branches; ++b) {
+        one.clear();
+        for (std::size_t i = static_cast<std::size_t>(b); i < mixed.size(); i += static_cast<std::size_t>(branches)) {
+            one.push_back(mixed[i]);
+        }
+        backend_->beginStroke(style);   // oublie le tampon précédent
+        backend_->stampDirect(one.data(), static_cast<int>(one.size()), DirectParams{1.0f});
+    }
 }
 
 void Engine::dryWetTiles(float decayFactor) {
@@ -1766,6 +1850,12 @@ std::size_t Engine::evictGpuHistory(bool all, std::size_t maxTiles) {
     return requested;
 }
 
+bool Engine::isUndoEntryPersistableInState(const UndoEntry& e) noexcept {
+    // state.bin ne sait pas porter les changements structurels de calques, le texte, les réglages ni le vectoriel.
+    return e.canvasVectorMetas.empty() && (e.layerChange == LayerChange::None || e.layerChange == LayerChange::Mask) &&
+           !(e.layerChange == LayerChange::None && e.layerState.id != 0);
+}
+
 int Engine::tryGpuUndoRedo(bool isUndo) {
     if (!gpuHistoryUsable() || !pendingUndoEntries_.empty()) {
         return -1;
@@ -1776,6 +1866,9 @@ int Engine::tryGpuUndoRedo(bool isUndo) {
         return -1;
     }
     const UndoEntry& top = srcStack.back();
+    if (!isUndo && top.persistedBeforeCheckpoint && isUndoEntryPersistableInState(top)) {
+        return -1;
+    }
     if (top.layerChange != LayerChange::None || top.layerState.id != 0 || top.tiles.empty()) {
         return -1;
     }
@@ -1976,7 +2069,8 @@ int Engine::idle(int budgetUs) {
     }
     const bool checkpointPending = checkpointDue_ && !strokeActive_ && deferredReplay_.empty();
     const bool syncPending = !gpuDirtyKeys_.empty() && !strokeActive_;
-    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending) ? 1 : 0;
+    const bool compressionPending = compressInactiveLayers(t0 + std::chrono::microseconds(budgetUs));
+    return (!readbackQueue_.empty() || workerBusy || checkpointPending || syncPending || compressionPending) ? 1 : 0;
 }
 
 void Engine::flushAndCollectReadbacks() {
@@ -2272,8 +2366,9 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
     const int activeIdx = findLayerIndex(activeLayerId_);
     const bool alphaLock = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].alpha_lock;
     const StrokeStyle style = makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_, alphaLock);
-    const bool jitterColour = (strokeParams_.hueJitter > 0.0f || strokeParams_.satJitter > 0.0f ||
-                               strokeParams_.lightJitter > 0.0f) && !style.erase;
+    const BrushParams colour = colourAmplitudes(strokeParams_);
+    const bool jitterColour = (colour.hueJitter > 0.0f || colour.satJitter > 0.0f || colour.lightJitter > 0.0f) &&
+                              !style.erase;
     const bool wrapX = (tileableMode_ == 1 || tileableMode_ == 2);
     const bool wrapY = (tileableMode_ == 1 || tileableMode_ == 3);
 
@@ -2307,7 +2402,7 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
                 return static_cast<float>(static_cast<std::int8_t>(b)) / 127.0f;
             };
             const std::uint32_t shifted = StrokeBuilder::shiftColour(
-                style.rgba, strokeParams_, q(dab.colourJitter[0]), q(dab.colourJitter[1]), q(dab.colourJitter[2]));
+                style.rgba, colour, q(dab.colourJitter[0]), q(dab.colourJitter[1]), q(dab.colourJitter[2]));
             dabR = static_cast<std::uint8_t>((shifted >> 16) & 0xFFu);
             dabG = static_cast<std::uint8_t>((shifted >> 8) & 0xFFu);
             dabB = static_cast<std::uint8_t>(shifted & 0xFFu);
@@ -2404,10 +2499,11 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
             const std::uint8_t sr0 = jitterColour ? wetRgb[pIdx * 3u + 0u] : baseR;
             const std::uint8_t sg0 = jitterColour ? wetRgb[pIdx * 3u + 1u] : baseG;
             const std::uint8_t sb0 = jitterColour ? wetRgb[pIdx * 3u + 2u] : baseB;
-            if (!style.erase && style.pigment) {
+            if (!style.erase && (style.pigment || style.spectral)) {
                 const float t = (static_cast<float>(w) / 65535.0f) * std::clamp(style.opacity, 0.0f, 1.0f);
                 if (t > 0.0f) {
-                    pixel_math::blendPigment(dst, sr0, sg0, sb0, t, style.alphaLock);
+                    (style.spectral ? pixel_math::blendSpectral : pixel_math::blendPigment)(dst, sr0, sg0, sb0, t,
+                                                                                           style.alphaLock);
                 }
                 continue;
             }
@@ -2418,7 +2514,15 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
             }
             if (style.erase) {
                 if (!style.alphaLock) {
-                    pixel_math::blendErase(dst, a);
+                    std::uint8_t removed = a;
+                    if (style.grainLift) {
+                        static const auto paper = pixel_math::buildPaperGrainTexture();
+                        const auto g = paper[static_cast<std::size_t>((oy + ly) & 255) * 256u +
+                                             static_cast<std::size_t>((ox + lx) & 255)];
+                        removed = pixel_math::floatToByte(pixel_math::grainLift(
+                            static_cast<float>(g) / 255.0f, static_cast<float>(a) / 255.0f));
+                    }
+                    pixel_math::blendErase(dst, removed);
                 }
                 continue;
             }
@@ -2436,7 +2540,7 @@ void Engine::composeActiveTileWithWet(int tx, int ty, const std::uint8_t* active
 
 bool Engine::strokePreviewIsApproximate() const noexcept {
     const BrushParams& p = strokeParams_;
-    return strokeBrush_ == ES_BRUSH_CLONE || p.mixRatio > 0.0f || p.grainStrength > 0.0f || p.bitmapTipId >= 0 ||
+    return strokeBrush_ == ES_BRUSH_CLONE || p.mixRatio > 0.0f || !strokeWetMap_.empty() || p.grainStrength > 0.0f || p.bitmapTipId >= 0 ||
            p.contourNoise > 0.0f || (p.dualTipShape >= 0 && p.dualTipStrength > 0.0f);
 }
 
@@ -2687,7 +2791,24 @@ Dab Engine::transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int 
     default:
         break;
     }
+    if (sym.organic > 0.0f) {
+        const float jitter = 0.35f * sym.organic;
+        const BranchVariation v = OrganicSymmetry::branchVariation(branch, sym.seed, jitter, jitter, 0.0f);
+        out.radius = std::max(std::min(out.radius, 0.75f), out.radius * v.widthMult);
+        out.flow = std::clamp(out.flow * v.pressureMult, 0.0f, 1.0f);
+    }
     return out;
+}
+
+Engine::SymmetryOptions Engine::symmetryOf(const StrokeBeginPayload& stroke) noexcept {
+    SymmetryOptions sym;
+    sym.mode = static_cast<int>(stroke.symmetryMode);
+    sym.cx = stroke.symmetryCx;
+    sym.cy = stroke.symmetryCy;
+    sym.radialCount = stroke.symmetryRadialCount;
+    sym.organic = stroke.symmetryOrganic;
+    sym.seed = stroke.seed;
+    return sym;
 }
 
 void Engine::expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym,
@@ -3038,6 +3159,8 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
         return applyMaskOp(op, updateBackend);
     case LayerOpKind::Duplicate:
         return executeDuplicate(op, updateBackend);
+    case LayerOpKind::ShadePass:
+        return applyShadePass(op, updateBackend);
     }
     return ES_ERR_ARGUMENT;
 }
@@ -3750,6 +3873,22 @@ int Engine::setSymmetry(int mode, float cx, float cy, int radialCount) {
     return ES_OK;
 }
 
+int Engine::setSymmetryOrganic(float amount) {
+    if (!std::isfinite(amount) || amount < 0.0f || amount > 1.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    symmetry_.organic = amount;
+    return ES_OK;
+}
+
+int Engine::setFillUnder(int px) noexcept {
+    if (px < 0 || px > 8) {
+        return ES_ERR_ARGUMENT;
+    }
+    fillUnderPx_ = px;
+    return ES_OK;
+}
+
 int Engine::setInputOptions(float stringPullDp, bool quickshape) {
     if (!std::isfinite(stringPullDp) || stringPullDp < 0.0f) {
         return ES_ERR_ARGUMENT;
@@ -3785,6 +3924,15 @@ int Engine::setStabilization(float amount) {
         return ES_ERR_ARGUMENT;
     }
     stabilization_ = amount;
+    return ES_OK;
+}
+
+int Engine::setSimSpeed(float minDpPerMs, float rangeDpPerMs) {
+    if (!std::isfinite(minDpPerMs) || !std::isfinite(rangeDpPerMs) || minDpPerMs < 0.0f || rangeDpPerMs < 0.0f) {
+        return ES_ERR_ARGUMENT;
+    }
+    simSpeedMin_ = minDpPerMs;
+    simSpeedRange_ = rangeDpPerMs;
     return ES_OK;
 }
 
@@ -3913,7 +4061,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
         }
     }
     if (dynamics != nullptr) {
-        if (dynamics->struct_size < sizeof(es_brush_dynamics)) {
+        if (dynamics->struct_size < offsetof(es_brush_dynamics, stroke_color)) {
             return ES_ERR_ARGUMENT;
         }
         if (std::isfinite(dynamics->spacing_ratio) && dynamics->spacing_ratio >= 0.0f) {
@@ -3955,6 +4103,44 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
             bp.pressureGamma = std::clamp(dynamics->pressure_gamma, 0.1f, 5.0f);
         }
         bp.bitmapTipId = (dynamics->bitmap_tip_id >= 0) ? dynamics->bitmap_tip_id : -1;
+        if (dynamics->struct_size >= sizeof(es_brush_dynamics)) {
+            bp.spectralMix = dynamics->spectral_mix > 0 && !bp.erase;
+            bp.dryAccumulation = dynamics->dry_accumulation > 0;
+            if (std::isfinite(dynamics->lift_taper) && dynamics->lift_taper > 0.0f) {
+                bp.liftTaper = std::min(dynamics->lift_taper, 1.0f);
+            }
+        }
+        if (dynamics->struct_size >= offsetof(es_brush_dynamics, lift_taper)) {
+            const auto read = [](float v, float lo, float fallback) {
+                return std::isfinite(v) ? std::clamp(v, lo, 1.0f) : fallback;
+            };
+            for (std::size_t c = 0; c < 3; ++c) {
+                bp.strokeColour[c] = read(dynamics->stroke_color[c], 0.0f, 0.0f);
+                bp.pressureColour[c] = read(dynamics->pressure_color[c], -1.0f, 0.0f);
+                bp.tiltColour[c] = read(dynamics->tilt_color[c], -1.0f, 0.0f);
+                bp.speedColour[c] = read(dynamics->speed_color[c], -1.0f, 0.0f);
+            }
+            bp.dualGrain = read(dynamics->dual_grain, 0.0f, 0.0f);
+            if (std::isfinite(dynamics->dual_grain_scale) && dynamics->dual_grain_scale > 0.0f) {
+                bp.dualGrainScale = std::clamp(dynamics->dual_grain_scale, 0.25f, 8.0f);
+            }
+        }
+    }
+
+    // Un calque vectoriel ne conserve pas ces réglages dans ses chemins ; l'estompe dépose au fil du geste.
+    if (isDirect || (!maskStroke && isVectorLayer(carrier))) {
+        bp.liftTaper = 0.0f;
+        bp.spectralMix = false;
+        bp.dryAccumulation = false;
+        bp.grainLift = false;
+    }
+    if (bp.dryAccumulation) {
+        // Le même grain de feuille que les autres brosses, ancré à la toile.
+        bp.grainAnchor = GrainAnchor::Canvas;
+        bp.grainStrength = std::max(bp.grainStrength, 0.6f);
+    }
+    if (maskStroke) {
+        bp.spectralMix = false;
     }
 
     backend_->setActiveLayerId(static_cast<int>(carrier));
@@ -3985,10 +4171,15 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     float wetSampleY = 0.0f;
     transformPoint(viewScreenToCanvas, first->sx, first->sy, wetSampleX, wetSampleY);
     const bool wetStroke = std::isfinite(wetPickup) && wetPickup > 0.f && !bp.erase && !isDirect && !maskStroke;
+    std::vector<WetSpot> wetMap;
+    if (wetStroke && dynamics != nullptr && dynamics->struct_size >= sizeof(es_brush_dynamics) &&
+        dynamics->wet_evolve > 0 && !isVectorLayer(carrier)) {
+        wetMap = wetSpotsOf(static_cast<int>(activeLayerId_), first->t_ms);
+    }
     if (wetStroke) {
         const float sampledWet = sampleWetPickupAt(
             static_cast<int>(activeLayerId_), wetSampleX, wetSampleY, bp.baseRadius, first->t_ms, nullptr);
-        if (sampledWet > 0.0f) {
+        if (sampledWet > 0.0f && wetMap.empty()) {   // évolutif : la charge remplace la prise au départ
             bp.mixRatio = std::max(bp.mixRatio, std::min(wetPickup, 1.0f) * sampledWet);
         }
     }
@@ -4005,6 +4196,12 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.symmetryCx = symmetry_.cx;
     payload.symmetryCy = symmetry_.cy;
     payload.symmetryRadialCount = symmetry_.radialCount;
+    SymmetryOptions strokeSym = symmetry_;
+    strokeSym.seed = seed;
+    if (strokeSym.mode == ES_SYM_NONE || (!maskStroke && isVectorLayer(carrier))) {
+        strokeSym.organic = 0.0f;
+    }
+    payload.symmetryOrganic = strokeSym.organic;
     payload.stabilization = stabilization_;
     payload.selection = selection_;   // peindre dans la sélection : v6 du STROKE_BEGIN si une sélection existe
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
@@ -4013,12 +4210,15 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     payload.wetSampleX = wetSampleX;
     payload.wetSampleY = wetSampleY;
     payload.hasWetSamplePos = true;
+    payload.wetMap = wetMap;
     strokeMeta_ = nextStrokeMeta_;
     nextStrokeMeta_ = StrokeInputMeta{};
     if (!journal_.hasProvenanceChain()) {
         strokeMeta_ = StrokeInputMeta{};   // sans chaîne : STROKE_BEGIN d'avant l'évolution 20
     }
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(carrier, brush, maskStroke);
+    vectorEraserSkipped_ = 0;
     if (isDirect && std::isfinite(wetPickup) && wetPickup > 0.f) {
         payload.smudgeStrength = std::min(wetPickup, 1.f);
     }
@@ -4043,6 +4243,10 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     // reste un plancher (la plus grande des deux s'applique).
     InputProfile profile = InputProfile::fromStabilization(stabilization_);
     profile.stringPullDp = std::max(profile.stringPullDp, inputStringPullDp_);
+    if (simSpeedRange_ > 0.0f) {
+        profile.simSpeedMinDpPerMs = simSpeedMin_;
+        profile.simSpeedRangeDpPerMs = simSpeedRange_;
+    }
     strokeStabilization_ = stabilization_;
     input_.begin(rawFirst, profile, viewScreenToCanvas, cfg_.dp_per_px);
     strokeBuilder_.begin(bp, seed);
@@ -4058,12 +4262,14 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
     strokeIsDirect_ = isDirect;
     strokeReadsTexture_ = false;
     strokeDepositsMoisture_ = wetStroke;
+    strokeWetPickup_ = payload.wetPickup;
+    strokeWetMap_ = std::move(wetMap);
     strokeParams_ = bp;
     strokeSmudgeStrength_ = payload.smudgeStrength;
     strokeColor_ = color;
     strokeOpacity_ = opacity;
     strokeSeed_ = seed;
-    strokeSymmetry_ = symmetry_;
+    strokeSymmetry_ = strokeSym;
     strokeQuickShapeEnabled_ = quickShapeEnabled_;
     strokeQuickShapeApplied_ = false;
     strokeQuickShapeTriedCount_ = 0;
@@ -4108,6 +4314,7 @@ bool Engine::tryApplyQuickShape() {
     }
 
     strokeQuickShapeApplied_ = true;
+    strokeParams_.liftTaper = 0.0f;   // une forme redressée n'a pas de levée
 
     std::vector<StrokeSample> genSamples;
     genSamples.reserve(gen.size());
@@ -4130,17 +4337,20 @@ bool Engine::tryApplyQuickShape() {
     payload.symmetryCx = strokeSymmetry_.cx;
     payload.symmetryCy = strokeSymmetry_.cy;
     payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+    payload.symmetryOrganic = strokeSymmetry_.organic;
+    payload.wetMap = strokeWetMap_;
     payload.stabilization = strokeStabilization_;
     payload.selection = strokeSelection_;
     payload.targetMask = strokeTargetMask_;
     payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
-    payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+    payload.wetPickup = strokeDepositsMoisture_ ? strokeWetPickup_ : 0.0f;
     payload.smudgeStrength = strokeSmudgeStrength_;
     payload.timestampMs = strokeFirstRaw_.tMs;
     payload.wetSampleX = strokeWetSampleX_;
     payload.wetSampleY = strokeWetSampleY_;
     payload.hasWetSamplePos = true;
     payload.inputSourceFlags = strokeMeta_.flags;
+    payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
 
     if (appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload)) != ES_OK) {
         return false;
@@ -4556,17 +4766,20 @@ int Engine::endStroke() {
         payload.symmetryCx = strokeSymmetry_.cx;
         payload.symmetryCy = strokeSymmetry_.cy;
         payload.symmetryRadialCount = strokeSymmetry_.radialCount;
+        payload.symmetryOrganic = strokeSymmetry_.organic;
+        payload.wetMap = strokeWetMap_;
         payload.stabilization = strokeStabilization_;
         payload.selection = strokeSelection_;
         payload.targetMask = strokeTargetMask_;
         payload.tileableMode = static_cast<std::uint8_t>(tileableMode_);
-        payload.wetPickup = strokeDepositsMoisture_ ? 1.0f : 0.0f;
+        payload.wetPickup = strokeDepositsMoisture_ ? strokeWetPickup_ : 0.0f;
         payload.smudgeStrength = strokeSmudgeStrength_;
         payload.timestampMs = strokeFirstRaw_.tMs;
         payload.wetSampleX = strokeWetSampleX_;
         payload.wetSampleY = strokeWetSampleY_;
         payload.hasWetSamplePos = true;
         payload.inputSourceFlags = strokeMeta_.flags;
+        payload.vectorCut = cutsVectorPaths(strokeLayerId_, strokeBrush_, strokeTargetMask_);
         strokeBrushSamples_ = strokeEditedShapeSamples_;
         int rc = appendJournal(RecordType::STROKE_CANCEL, encodeEmptyRecordPayload());
         if (rc == ES_OK) rc = appendJournal(RecordType::STROKE_BEGIN, encodeStrokeBegin(payload));
@@ -4697,7 +4910,14 @@ int Engine::endStroke() {
                 strokeWetDabs_ = scratchSymDabs_;
             }
             backend_->commitWet(allBounds);
-            if (strokeParams_.mixRatio > 0.0f) {
+            if (!strokeWetMap_.empty()) {
+                const int activeIdx = findLayerIndex(strokeLayerId_);
+                const bool alphaLock = activeIdx >= 0 && layers_[static_cast<std::size_t>(activeIdx)].alpha_lock;
+                stampEvolvingMix(evolvingMixDabs(scratchSymDabs_, strokeWetMap_, symmetryBranchCount(strokeSymmetry_),
+                                                 strokeParams_, strokeWetPickup_, tileableMode_),
+                                 symmetryBranchCount(strokeSymmetry_),
+                                 makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_, alphaLock));
+            } else if (strokeParams_.mixRatio > 0.0f) {
                 backend_->stampDirect(scratchSymDabs_.data(), static_cast<int>(scratchSymDabs_.size()),
                                       DirectParams{strokeParams_.mixRatio});
             }
@@ -5175,6 +5395,8 @@ int Engine::redo() {
     if (redoStack_.back().layerChange == LayerChange::Props) {
         return undoRedoProps(false);
     }
+    const bool needsCheckpoint =
+        redoStack_.back().persistedBeforeCheckpoint && isUndoEntryPersistableInState(redoStack_.back());
 
     std::uint64_t seq = 0;
     const int jrc = appendJournal(RecordType::REDO, encodeEmptyRecordPayload(), &seq);
@@ -5187,6 +5409,17 @@ int Engine::redo() {
         return rc;
     }
     lastCompletedSeq_ = seq;
+    if (rc == 1 && !undoStack_.empty()) {
+        undoStack_.back().persistedBeforeCheckpoint = false;
+    }
+    // Pour les étapes de pixels/masque représentables dans state.bin, un point de reprise immédiat évite qu'un arrêt
+    // brutal ne rejoue REDO à vide. Les étapes structurelles (calques, texte, réglage, vectoriel) ne le déclenchent
+    // pas : sinon runCheckpointInternal() tronquerait l'historique d'annulation (suivi à part).
+    if (rc == 1 && needsCheckpoint) {
+        if (runCheckpointInternal() != ES_OK) {
+            checkpointDue_ = true;
+        }
+    }
     return rc;
 }
 
@@ -5264,17 +5497,12 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                           beginData.params.baseRadius, beginData.timestampMs, nullptr);
     }
 
-    SymmetryOptions sym{};
-    sym.mode = static_cast<int>(beginData.symmetryMode);
-    sym.cx = beginData.symmetryCx;
-    sym.cy = beginData.symmetryCy;
-    sym.radialCount = beginData.symmetryRadialCount;
+    const SymmetryOptions sym = symmetryOf(beginData);
 
     if (!beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].isVector()) {
         applyVectorStroke(beginData.layerId, brushSamples, beginData.preset, beginData.params,
-                          beginData.color, beginData.opacity, sym, true, backendReady());
+                          beginData.color, beginData.opacity, sym, beginData.vectorCut, true, backendReady());
         backend_->setTileableMode(prevTileableMode);
-        redoStack_.clear();
         recomputeUndoRamBytes();
         ++strokesSinceCheckpoint_;
         return ES_OK;
@@ -5325,7 +5553,11 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             backend_->beginStroke(style);
             backend_->stampWet(symDabs.data(), static_cast<int>(symDabs.size()));
             backend_->commitWet(allBounds);
-            if (beginData.params.mixRatio > 0.0f) {
+            if (!beginData.wetMap.empty()) {
+                stampEvolvingMix(evolvingMixDabs(symDabs, beginData.wetMap, symmetryBranchCount(sym), beginData.params,
+                                                 beginData.wetPickup, beginData.tileableMode),
+                                 symmetryBranchCount(sym), style);
+            } else if (beginData.params.mixRatio > 0.0f) {
                 backend_->stampDirect(symDabs.data(), static_cast<int>(symDabs.size()),
                                       DirectParams{beginData.params.mixRatio});
             }
@@ -5505,7 +5737,8 @@ int Engine::replaySingleRecord(const JournalRecord& rec, bool& inStroke,
         discardOpenStroke();
         flushAndCollectReadbacks();
         const int rc = executeFill(fp.layerId, fp.cx, fp.cy, fp.argb, fp.tolerance,
-                                   fp.gapPx, fp.referenceAll, true, backendReady(), fp.selection, fp.targetMask);
+                                   fp.gapPx, fp.referenceAll, true, backendReady(), fp.selection, fp.targetMask,
+                                   fp.underPx);
         if (rc != ES_OK) {
             return rc;
         }
@@ -5879,13 +6112,8 @@ int Engine::runCheckpointInternal() {
     // state.bin ne sait pas porter un changement de calque : l'historique jusqu'à la dernière étape « vers un nouveau
     // calque » est abandonné (en mémoire aussi, pour que le direct et la reprise annulent la même chose).
     for (std::size_t i = undoStack_.size(); i > 0; --i) {
-        const UndoEntry& e = undoStack_[i - 1];
-        const LayerChange change = e.layerChange;
-        // Les étapes de texte et de réglage (layerState sans changement) ne sont pas non plus portées par state.bin,
-        // ni la géométrie d'avant d'une opération de toile sur un calque vectoriel.
-        if (!e.canvasVectorMetas.empty() ||
-            (change != LayerChange::None && change != LayerChange::Mask && change != LayerChange::Props) ||
-            (change == LayerChange::None && e.layerState.id != 0)) {
+        const UndoEntry& entry = undoStack_[i - 1];
+        if (entry.layerChange != LayerChange::Props && !isUndoEntryPersistableInState(entry)) {
             undoStack_.erase(undoStack_.begin(), undoStack_.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
@@ -5982,6 +6210,9 @@ int Engine::runCheckpointInternal() {
     }
 
     committedState_ = std::move(newCommitted);
+    for (auto& entry : redoStack_) {
+        entry.persistedBeforeCheckpoint = true;
+    }
     ::unlink(detail::joinPath(docDir_, kWetTilesFileName).c_str());
     checkpointDue_ = false;
     dirtyKeys_.clear();
@@ -6090,6 +6321,7 @@ void Engine::glRelease() {
         if (strokeActive_) {
             abortProvisionalStroke(true);
         }
+        discardLiquifyPreview();
         if (backendReady()) {
             flushAndCollectReadbacks();
             leaveMaskSurface();
@@ -6205,11 +6437,17 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
 
     const CanvasRect curScreenOnlyBounds =
         computeDabBounds(scratchScreenOnly_.data(), static_cast<int>(scratchScreenOnly_.size()));
-    const CanvasRect dirty = clipToCanvas(
+    CanvasRect dirty = clipToCanvas(
         unionRect(postStrokeDirty_,
                   unionRect(strokeFrameDirty_,
                             unionRect(strokePrevScreenOnlyBounds_, curScreenOnlyBounds))));
     postStrokeDirty_ = CanvasRect{};
+
+    // Lever après un aperçu allégé : la zone est redessinée en pleine qualité.
+    if (!strokeActive_ && !lodDirty_.empty()) {
+        dirty = clipToCanvas(unionRect(dirty, lodDirty_));
+        lodDirty_ = CanvasRect{};
+    }
 
     if (dirty.empty()) {
         return false; // CRUCIAL : empêche present(dirty={}) = recomposition plein écran !
@@ -6226,9 +6464,9 @@ bool Engine::renderFront(const float viewCanvasToScreen[9], const es_raw_sample*
     }
 
     ensureSelectionTiles(curScreenOnlyBounds);
-    backend_->present(viewCanvasToScreen, dirty,
-                      scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
-                      static_cast<int>(scratchScreenOnly_.size()));
+    presentFront(viewCanvasToScreen, dirty,
+                 scratchScreenOnly_.empty() ? nullptr : scratchScreenOnly_.data(),
+                 static_cast<int>(scratchScreenOnly_.size()));
     strokePresentedAnyFrame_ = true;
 
     if (strokeActive_) {

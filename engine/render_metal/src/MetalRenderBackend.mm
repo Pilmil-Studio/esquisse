@@ -318,6 +318,7 @@ private:
     TileRect tileRect(int tx, int ty) const noexcept;
     bool selectionOn() const noexcept { return selActive_ && sel_ != nil; }
     EsqStroke strokeUniforms() const noexcept;
+    EsqLive liveUniforms() const noexcept;
     void uploadMaskTile(id<MTLTexture> tex, int tx, int ty, const std::uint8_t* cov);
     bool ensureWetColour();
     bool ensureCloneTexture();
@@ -476,6 +477,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool colourJitter_ = false;
@@ -1201,10 +1204,22 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     EsqStroke s{};
     s.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
     s.opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
-    s.erase = style_.erase ? 1 : 0;
+    s.erase = style_.erase ? (style_.grainLift ? 2 : 1) : 0;
     s.alphaLock = style_.alphaLock ? 1 : 0;
-    s.pigment = style_.pigment ? 1 : 0;
+    s.pigment = style_.spectral ? 2 : (style_.pigment ? 1 : 0);
     return s;
+}
+
+// Mêmes conditions que commitWet : rien ne doit changer au lever.
+EsqLive MetalRenderBackendImpl::liveUniforms() const noexcept {
+    const bool useClone = cloneActive_ && cloneActiveBrush_ &&
+                          (cloneSnapshotValid_ || cloneSourceTilesPopulated_) && !style_.erase;
+    EsqLive live{};
+    live.cloneOffset = simd_make_float2(cloneOffsetX_, cloneOffsetY_);
+    live.useClone = (useClone && cloneTex_ != nil) ? 1 : 0;
+    live.useWetCol = (colourJitter_ && !style_.erase && !useClone && wetCol_ != nil) ? 1 : 0;
+    live.tileableMode = tileableMode_;
+    return live;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1340,37 +1355,13 @@ bool MetalRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8
     if (id < 0 || alpha == nullptr || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
         return false;
     }
+    // Même réduction que les rendus CPU et GLES (chaque côté borné à part), pour que la pointe ne change pas d'un
+    // rendu à l'autre.
+    pixel_math::BitmapTip reduced = pixel_math::makeBitmapTip(alpha, w, h);
     BitmapTip tip;
-    if (w <= 256 && h <= 256) {
-        tip.w = w;
-        tip.h = h;
-        const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-        tip.alpha.assign(alpha, alpha + count);
-    } else {
-        const double scale = std::min(256.0 / static_cast<double>(w), 256.0 / static_cast<double>(h));
-        tip.w = std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, 256);
-        tip.h = std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, 256);
-        tip.alpha.resize(static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h));
-        for (int dy = 0; dy < tip.h; ++dy) {
-            const int sy0 = static_cast<int>((static_cast<std::int64_t>(dy) * h) / tip.h);
-            const int sy1 = std::max(sy0 + 1, static_cast<int>((static_cast<std::int64_t>(dy + 1) * h + tip.h - 1) / tip.h));
-            for (int dx = 0; dx < tip.w; ++dx) {
-                const int sx0 = static_cast<int>((static_cast<std::int64_t>(dx) * w) / tip.w);
-                const int sx1 = std::max(sx0 + 1, static_cast<int>((static_cast<std::int64_t>(dx + 1) * w + tip.w - 1) / tip.w));
-                std::uint32_t sum = 0;
-                std::uint32_t cnt = 0;
-                for (int sy = sy0; sy < std::min(sy1, h); ++sy) {
-                    const std::size_t rowOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(w);
-                    for (int sx = sx0; sx < std::min(sx1, w); ++sx) {
-                        sum += alpha[rowOff + static_cast<std::size_t>(sx)];
-                        ++cnt;
-                    }
-                }
-                tip.alpha[static_cast<std::size_t>(dy) * static_cast<std::size_t>(tip.w) + static_cast<std::size_t>(dx)] =
-                    static_cast<std::uint8_t>(cnt > 0 ? (sum + cnt / 2u) / cnt : 0u);
-            }
-        }
-    }
+    tip.w = reduced.w;
+    tip.h = reduced.h;
+    tip.alpha = std::move(reduced.alpha);
     @autoreleasepool {
         bitmapTips_[id] = std::move(tip);
     }
@@ -1396,10 +1387,13 @@ void MetalRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params,
     dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
     dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
     strokeSeed_ = seed;
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         @autoreleasepool {
             if (encoding_ == Encoding::Wet && wetPassHasJitter_) {
@@ -1568,6 +1562,8 @@ void MetalRenderBackendImpl::stampWet(const Dab* dabs, int n) {
         u.dualTipShape = dualTipShape_;
         u.dualTipScale = dualTipScale_;
         u.dualTipStrength = dualTipStrength_;
+        u.dualGrain = dualGrain_;
+        u.dualGrainScale = dualGrainScale_;
         u.contourNoise = contourNoise_;
         u.bitmapTipOn = (tipTex != nil) ? 1 : 0;
         u.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
@@ -1643,7 +1639,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
         const int stepX = static_cast<int>(scratch.width);
         const int stepY = static_cast<int>(scratch.height);
-        const bool pigment = !style_.erase && style_.pigment && !useClone;
+        const bool pigment = !style_.erase && (style_.pigment || style_.spectral) && !useClone;
 
         for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
             const int subH = std::min(stepY, clipped.y1 - y0);
@@ -1671,6 +1667,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
                 [enc setTexture:(useJitter ? wetCol_ : dummy_) atIndex:4];
                 if (!pigment) {
                     [enc setTexture:((useClone && cloneTex_ != nil) ? cloneTex_ : dummy_) atIndex:5];
+                    [enc setTexture:paper_ atIndex:6];
                 }
                 [enc setBytes:&u length:sizeof(u) atIndex:0];
                 dispatch(enc, pigment ? commitPigmentPso_ : commitWetPso_, subW, subH);
@@ -1756,6 +1753,8 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     u.contourNoise = contourNoise_;
                     u.dualTipScale = dualTipScale_;
                     u.dualTipStrength = dualTipStrength_;
+                    u.dualGrain = dualGrain_;
+                    u.dualGrainScale = dualGrainScale_;
                     u.dualTipShape = dualTipShape_;
                     u.tipShape = dab.tipShape;
                     u.isElliptical = (dab.aspect < 1.0f) ? 1 : 0;
@@ -1773,6 +1772,7 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
                     [enc setTexture:active_ atIndex:3];
                     [enc setTexture:(tipTex != nil ? tipTex : dummy_) atIndex:4];
+                    [enc setTexture:paper_ atIndex:5];
                     [enc setBytes:&u length:sizeof(u) atIndex:0];
                     dispatch(enc, stampClonePso_, subW, subH);
                 }
@@ -2394,7 +2394,12 @@ void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, c
     [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
     [enc setTexture:out atIndex:5];
     [enc setTexture:(u.maskTarget != 0 ? maskedLayer_ : dummy_) atIndex:6];
+    const EsqLive live = liveUniforms();
+    [enc setTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:7];
+    [enc setTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:8];
+    [enc setTexture:paper_ atIndex:9];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
+    [enc setBytes:&live length:sizeof(live) atIndex:1];
     dispatch(enc, finalBeginPso_, t.w, t.h);
 }
 
@@ -3155,6 +3160,10 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:7];
         [enc setFragmentTexture:(drawVeil ? veil_ : dummy_) atIndex:8];
         [enc setFragmentTexture:(presentMaskTarget ? maskedLayer_ : dummy_) atIndex:9];
+        const EsqLive live = liveUniforms();
+        [enc setFragmentTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:10];
+        [enc setFragmentTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:11];
+        [enc setFragmentBytes:&live length:sizeof(live) atIndex:1];
         for (int r = 0; r < regions; ++r) {
             const MTLScissorRect region = dirtyBox[static_cast<std::size_t>(r)];
             if (empty(region)) {
@@ -3178,11 +3187,15 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
             du.canvasSize = vu.canvasSize;
             du.hardness = style_.hardness;
-            du.opacity = screenStrokeOpacity;
+            const bool lift = style_.erase && style_.grainLift;
+            du.opacity = lift ? std::clamp(style_.opacity, 0.0f, 1.0f) : screenStrokeOpacity;
+            du.grainLift = lift ? activeOpacity_ : -1.0f;
             du.grainStrength = std::max(0.0f, style_.grainStrength);
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;
             du.dualTipStrength = dualTipStrength_;
+            du.dualGrain = dualGrain_;
+            du.dualGrainScale = dualGrainScale_;
             du.dualTipShape = dualTipShape_;
             du.bitmapTipOn = (tipTex != nil) ? 1 : 0;
             du.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);

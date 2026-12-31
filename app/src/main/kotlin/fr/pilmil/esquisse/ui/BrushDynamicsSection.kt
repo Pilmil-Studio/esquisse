@@ -72,10 +72,15 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
         PercentBrushSlider(R.string.brush_jitter_hue, dynamics.hueJitter) { onChange(dynamics.copy(hueJitter = it)) }
         PercentBrushSlider(R.string.brush_jitter_sat, dynamics.satJitter) { onChange(dynamics.copy(satJitter = it)) }
         PercentBrushSlider(R.string.brush_jitter_light, dynamics.lightJitter) { onChange(dynamics.copy(lightJitter = it)) }
+        BrushColourSection(dynamics, onChange)
         PercentBrushSlider(R.string.brush_jitter_opacity, dynamics.opacityJitter) {
             onChange(dynamics.copy(opacityJitter = it))
         }
         PercentBrushSlider(R.string.brush_contour_noise, dynamics.contourNoise) { onChange(dynamics.copy(contourNoise = it)) }
+        PercentBrushSlider(R.string.brush_lift_taper, dynamics.liftTaper) { onChange(dynamics.copy(liftTaper = it)) }
+        BrushToggle(R.string.brush_spectral_mix, dynamics.spectralMix) { onChange(dynamics.copy(spectralMix = it)) }
+        BrushToggle(R.string.brush_dry_build_up, dynamics.dryAccumulation) { onChange(dynamics.copy(dryAccumulation = it)) }
+        BrushToggle(R.string.brush_wet_evolve, dynamics.wetEvolve) { onChange(dynamics.copy(wetEvolve = it)) }
         Text(stringResource(R.string.brush_dual_tip), color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp)
         DUAL_TIP_CHOICES.chunked(3).forEach { choices ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -101,6 +106,7 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
             PercentBrushSlider(R.string.brush_dual_tip_strength, dynamics.dualTipStrength) {
                 onChange(dynamics.copy(dualTipStrength = it))
             }
+            DualGrainSliders(dynamics, onChange)
         }
         LabeledBrushSlider(
             label = stringResource(R.string.brush_pressure_gamma),
@@ -116,7 +122,18 @@ internal fun BrushDynamicsSection(dynamics: BrushDynamics, onChange: (BrushDynam
 }
 
 @Composable
-private fun PercentBrushSlider(label: Int, value: Float, onChange: (Float) -> Unit) {
+private fun BrushToggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    FilterChip(
+        selected = checked,
+        onClick = { onChange(!checked) },
+        label = { Text(stringResource(label)) },
+        colors = studioFilterChipColors(),
+        modifier = Modifier.heightIn(min = 48.dp),
+    )
+}
+
+@Composable
+internal fun PercentBrushSlider(label: Int, value: Float, onChange: (Float) -> Unit) {
     LabeledBrushSlider(
         label = stringResource(label),
         valueText = "${(value * 100f).roundToInt()} %",

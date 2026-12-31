@@ -14,6 +14,8 @@ typedef struct {
     int dualTipShape;       // < 0 = aucun
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     float contourNoise;
     int bitmapTipOn;
     unsigned int strokeSeed16;
@@ -30,6 +32,15 @@ typedef struct {
     int alphaLock;
     int pigment;
 } EsqStroke;
+
+// Ce que l'affichage et le mode final doivent savoir en plus pour montrer le trait en cours comme il sera fusionné.
+typedef struct {
+    simd_float2 cloneOffset;
+    int useClone;
+    int useWetCol;          // couleur par pixel (gigue)
+    int tileableMode;
+    int pad_;
+} EsqLive;
 
 typedef struct {
     EsqStroke stroke;
@@ -61,6 +72,8 @@ typedef struct {
     float contourNoise;
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     int dualTipShape;
     int tipShape;
     int isElliptical;
@@ -165,9 +178,12 @@ typedef struct {
     float hardness;
     float opacity;
     float grainStrength;
+    float grainLift;        // < 0 : non ; sinon gomme « mie de pain », opacité du calque
     float contourNoise;
     float dualTipScale;
     float dualTipStrength;
+    float dualGrain;
+    float dualGrainScale;
     int dualTipShape;
     int bitmapTipOn;
     unsigned int strokeSeed16;

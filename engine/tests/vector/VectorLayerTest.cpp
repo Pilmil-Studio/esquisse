@@ -103,9 +103,11 @@ TEST(VectorLayerTest, CreateDrawEditEraseUndoRedoAndReopen) {
     ASSERT_EQ(es_redo(e), 1);
     EXPECT_EQ(es_vector_path_hit(e, vecId, 150.0f, 200.0f, 6.0f), 0);
 
-    // Gomme vectorielle supprime le chemin touché.
+    // Gomme vectorielle : coupe le chemin touché en deux, sans le supprimer.
     drawSampleStroke(e, 150.0f, 170.0f, 150.0f, 230.0f, 0xFF000000u, ES_BRUSH_ERASER, 12.0f);
-    EXPECT_EQ(es_vector_path_count(e, vecId), 0);
+    EXPECT_EQ(es_vector_path_count(e, vecId), 2);
+    EXPECT_EQ(es_vector_path_hit(e, vecId, 150.0f, 200.0f, 2.0f), -1);
+    EXPECT_GE(es_vector_path_hit(e, vecId, 80.0f, 200.0f, 6.0f), 0);
     ASSERT_EQ(es_undo(e), 1);
     EXPECT_EQ(es_vector_path_count(e, vecId), 1);
 
@@ -179,11 +181,11 @@ TEST(VectorLayerTest, CrashReplayRestoresStrokesAndEraserOnVectorLayer) {
         ASSERT_EQ(es_gl_init(e), ES_OK);
         vecId = es_vector_layer_add(e, 0, -1);
         ASSERT_GT(vecId, 0);
-        // Trait 1 conservé, Trait 2 effacé par gomme vectorielle — sans checkpoint.
+        // Trait 1 conservé, trait 2 coupé en deux par la gomme vectorielle — sans checkpoint.
         drawSampleStroke(e, 60.0f, 100.0f, 220.0f, 100.0f, 0xFF00AA00u, ES_BRUSH_PEN, 8.0f);
         drawSampleStroke(e, 60.0f, 260.0f, 220.0f, 260.0f, 0xFFFF0000u, ES_BRUSH_PEN, 8.0f);
         drawSampleStroke(e, 140.0f, 230.0f, 140.0f, 290.0f, 0xFF000000u, ES_BRUSH_ERASER, 12.0f);
-        ASSERT_EQ(es_vector_path_count(e, vecId), 1);
+        ASSERT_EQ(es_vector_path_count(e, vecId), 3);
         ASSERT_EQ(es_pick_color_layer(e, 140.0f, 100.0f, vecId, &expectedPx), ES_OK);
         // Fermeture sans checkpoint : la réouverture doit rejouer intégralement le journal.
         ASSERT_EQ(es_doc_close(e), ES_OK);
@@ -195,7 +197,7 @@ TEST(VectorLayerTest, CrashReplayRestoresStrokesAndEraserOnVectorLayer) {
         es_engine* e2 = es_engine_create(&cfg, &cpu2);
         ASSERT_EQ(es_doc_open(e2, dir.c_str()), ES_OK);
         ASSERT_EQ(es_gl_init(e2), ES_OK);
-        EXPECT_EQ(es_vector_path_count(e2, vecId), 1);
+        EXPECT_EQ(es_vector_path_count(e2, vecId), 3);
         EXPECT_EQ(es_vector_path_hit(e2, vecId, 140.0f, 100.0f, 8.0f), 0);
         EXPECT_EQ(es_vector_path_hit(e2, vecId, 140.0f, 260.0f, 8.0f), -1);
         uint32_t replayedPx = 0;

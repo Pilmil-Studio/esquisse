@@ -228,6 +228,79 @@ inline void blendPigment(std::uint8_t* dst, std::uint8_t srcR, std::uint8_t srcG
     dst[3] = alphaLock ? daByte : floatToByte(outA);
 }
 
+/// Gomme « mie de pain » (ActivePaper::kneadedErase, rendue continue) : part retirée pour un grain g et une opacité de
+/// gommage p. Les sommets du grain partent d'abord ; les creux ne partent qu'en appuyant.
+inline float grainLift(float g, float p) noexcept {
+    const float press = std::clamp(p, 0.0f, 1.0f);
+    const float grain = std::clamp(g, 0.0f, 1.0f);
+    const float over = std::max(0.0f, grain - std::clamp(1.0f - press * 1.15f, 0.0f, 1.0f) + 0.15f);
+    const float peaks = over * (0.5f + press) * std::clamp(over / 0.15f, 0.0f, 1.0f);
+    return std::clamp(std::max(0.2f * press * grain, peaks) * std::min(1.0f, press * 10.0f), 0.0f, 1.0f);
+}
+
+/// Mélange pigmentaire spectral : Kubelka-Munk sur 4 bandes [bleu, cyan-vert, jaune, rouge], entrées et sortie sRGB
+/// 0..1. La base s'inverse exactement (et laisse les gris plats) ; le plancher de réflectance est compensé par un résidu,
+/// si bien qu'une couleur mélangée à elle-même ne change pas. 30 % de moyenne linéaire gardent la teinte de deux
+/// primaires que le seul modèle soustractif noircirait.
+inline void spectralMix(const float a[3], const float b[3], float t, float out[3]) noexcept {
+    const auto lin = [](float x) { return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); };
+    const auto up = [](const float* c, float* s) {
+        s[0] = c[2];
+        s[1] = 0.6f * c[1] + 0.4f * c[2];
+        s[2] = 0.6f * c[1] + 0.4f * c[0];
+        s[3] = c[0];
+    };
+    const auto down = [](const float* s, float* c) {
+        c[0] = s[3];
+        c[1] = 0.5f * (s[1] - 0.4f * s[0]) / 0.6f + 0.5f * (s[2] - 0.4f * s[3]) / 0.6f;
+        c[2] = s[0];
+    };
+    float la[3], lb[3], sa[4], sb[4], sm[4], ca[3], cb[3], cm[3];
+    for (int i = 0; i < 3; ++i) {
+        la[i] = lin(std::clamp(a[i], 0.0f, 1.0f));
+        lb[i] = lin(std::clamp(b[i], 0.0f, 1.0f));
+    }
+    up(la, sa);
+    up(lb, sb);
+    for (int i = 0; i < 4; ++i) {
+        sa[i] = std::clamp(sa[i], 0.02f, 1.0f);
+        sb[i] = std::clamp(sb[i], 0.02f, 1.0f);
+        const float ks = (1.0f - t) * (1.0f - sa[i]) * (1.0f - sa[i]) / (2.0f * sa[i]) +
+                         t * (1.0f - sb[i]) * (1.0f - sb[i]) / (2.0f * sb[i]);
+        sm[i] = 1.0f / (1.0f + ks + std::sqrt(ks * ks + 2.0f * ks));
+    }
+    down(sa, ca);
+    down(sb, cb);
+    down(sm, cm);
+    for (int i = 0; i < 3; ++i) {
+        const float km = cm[i] + (1.0f - t) * (la[i] - ca[i]) + t * (lb[i] - cb[i]);
+        const float v = std::clamp(0.3f * ((1.0f - t) * la[i] + t * lb[i]) + 0.7f * km, 0.0f, 1.0f);
+        out[i] = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    }
+}
+
+/// Comme blendPigment, avec le mélange spectral.
+inline void blendSpectral(std::uint8_t* dst, std::uint8_t srcR, std::uint8_t srcG, std::uint8_t srcB, float t,
+                          bool alphaLock) noexcept {
+    const float wa = std::clamp(t, 0.0f, 1.0f);
+    const std::uint8_t daByte = dst[3];
+    if (wa <= 0.0f || daByte == 0) {
+        blendPigment(dst, srcR, srcG, srcB, wa, alphaLock);   // rien dessous : même dépôt que le pigment simple
+        return;
+    }
+    const float da = static_cast<float>(daByte) / 255.0f;
+    const float outA = alphaLock ? da : (da + wa * (1.0f - da));
+    const float src[3] = {srcR / 255.0f, srcG / 255.0f, srcB / 255.0f};
+    float under[3], mixed[3];
+    for (int c = 0; c < 3; ++c) {
+        const float raw = std::clamp((static_cast<float>(dst[c]) / 255.0f) / da, 0.0f, 1.0f);
+        under[c] = std::fabs(raw - src[c]) <= 0.75f / (255.0f * da) ? src[c] : raw;   // voir blendPigment
+    }
+    spectralMix(under, src, wa, mixed);
+    for (int c = 0; c < 3; ++c) dst[c] = floatToByte(mixed[c] * outA);
+    dst[3] = alphaLock ? daByte : floatToByte(outA);
+}
+
 /// Luminance Rec. 709 sur un pixel RGBA8 prémultiplié (alpha inchangé).
 inline void toGrayscaleRec709(std::uint8_t* rgba) noexcept {
     const float y = 0.2126f * static_cast<float>(rgba[0]) +

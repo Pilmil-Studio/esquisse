@@ -166,6 +166,20 @@ int Engine::registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h)
     return ES_OK;
 }
 
+bool Engine::findBrushTip(int tipId, const std::uint8_t*& outAlpha, int& outW, int& outH) const noexcept {
+    if (tipId < 0) {
+        return false;
+    }
+    const auto it = brushTips_.find(tipId);
+    if (it == brushTips_.end() || !it->second || it->second->alpha.empty() || it->second->w <= 0 || it->second->h <= 0) {
+        return false;
+    }
+    outAlpha = it->second->alpha.data();
+    outW = it->second->w;
+    outH = it->second->h;
+    return true;
+}
+
 std::vector<WetTileEntry> Engine::collectWetTilesForSave() const {
     std::vector<WetTileEntry> out;
     out.reserve(wetTiles_.size());
