@@ -2,6 +2,8 @@ package fr.pilmil.esquisse.backup
 
 import fr.pilmil.core.platform.backup.AndroidBackupVault
 import fr.pilmil.core.platform.backup.BackupVault
+import fr.pilmil.esquisse.color.UserPalette
+import fr.pilmil.esquisse.color.UserPalettesStore
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
 import fr.pilmil.esquisse.reference.ReferenceState
@@ -25,6 +27,55 @@ class CarnetBackupVaultTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun legacyArchiveKeepsPalettesAndMalformedPaletteDoesNotPublishCarnet() {
+        val repo = LibraryRepository(tempFolder.root)
+        val crypto = AndroidBackupVault(iterations = 1_000)
+        val vault = CarnetBackupVault(repo, crypto)
+        val store = UserPalettesStore(File(tempFolder.root, "palettes.json"))
+        val local = store.create("Locale")
+        val payload = linkedMapOf<String, Any?>(
+            "format" to "esquisse-carnet",
+            "version" to 1,
+            "carnet" to mapOf("title" to "Test"),
+            "files" to emptyList<Any>(),
+        )
+        fun restore() {
+            val archive = crypto.encrypt(SimpleJson.formatCompactObject(payload), "phrase-secrete".toCharArray())
+            vault.restoreCarnetFromBytes(archive, "phrase-secrete".toCharArray())
+        }
+        restore()
+        assertEquals(local, store.load())
+        val before = repo.listCarnets().map { it.meta.id }
+        payload["userPalettes"] = """{"version":1,"palettes":[{"id":"x","name":"Test","colors":[null]}]}"""
+        try {
+            restore()
+            fail("Palette invalide acceptée")
+        } catch (_: CarnetBackupException.CorruptedArchiveException) {
+            assertEquals(before, repo.listCarnets().map { it.meta.id })
+            assertEquals(local, store.load())
+        }
+    }
+
+    @Test
+    fun paletteRestoreKeepsEditsAndDoesNotDuplicateOnSecondImport() {
+        val repo = LibraryRepository(tempFolder.root)
+        val vault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Test")
+        val store = UserPalettesStore(File(tempFolder.root, "palettes.json"))
+        val original = UserPalette("id", "Encre", listOf(-123, -1), listOf("a", "b"))
+        val edited = original.copy(name = "Modifiée")
+        val other = UserPalette("autre", "Vide", emptyList())
+        store.save(listOf(original))
+        val archive = vault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
+        store.save(listOf(edited, other))
+        repeat(2) { vault.restoreCarnetFromBytes(archive, "phrase-secrete".toCharArray()) }
+        val result = store.load()
+        assertEquals(listOf(edited, other), result.take(2))
+        assertEquals(original, result.drop(2).single().copy(id = original.id))
+        assertNotEquals(original.id, result.last().id)
+    }
 
     @Test
     fun roundTripWithRealAndroidBackupVaultPreservesAllFilesAndCreatesNewCarnet() {

@@ -74,6 +74,24 @@ class UserPalettesStore(
         return result
     }
 
+    internal fun readForBackup(): List<UserPalette> =
+        if (file.exists()) decodeBackup(file.readText()) else emptyList()
+
+    internal fun mergeBackup(incoming: List<UserPalette>) {
+        if (incoming.isEmpty()) return
+        val local = readForBackup()
+        val byId = local.associateByTo(linkedMapOf()) { it.id }
+        for (palette in incoming) {
+            var id = palette.id
+            var suffix = 0
+            while (id in byId && byId[id] != palette.copy(id = id)) {
+                id = "${palette.id}_${++suffix}"
+            }
+            byId[id] = palette.copy(id = id)
+        }
+        if (byId.size > local.size) save(byId.values.toList())
+    }
+
     fun save(list: List<UserPalette>) {
         val sanitized = list.map { p ->
             linkedMapOf<String, Any?>(
@@ -242,6 +260,29 @@ class UserPalettesStore(
     }
 
     companion object {
+        internal fun decodeBackup(text: String): List<UserPalette> {
+            val root = requireNotNull(SimpleJson.parseObjectOrNull(text))
+            require(root["version"] == 1L)
+            val ids = mutableSetOf<String>()
+            return requireNotNull(root["palettes"] as? List<*>).map { item ->
+                val data = requireNotNull(item as? Map<*, *>)
+                val id = requireNotNull(data["id"] as? String)
+                require(id.isNotBlank() && ids.add(id))
+                val raw = requireNotNull(data["colors"] as? List<*>)
+                require(raw.size <= 30)
+                val colors = raw.map {
+                    require(it is Long && it in Int.MIN_VALUE..Int.MAX_VALUE)
+                    it.toInt()
+                }
+                val palette = UserPalette(id, requireNotNull(data["name"] as? String), colors)
+                if ("swatchIds" !in data) return@map palette
+                val keys = requireNotNull(data["swatchIds"] as? List<*>)
+                require(keys.size == colors.size && keys.distinct().size == keys.size)
+                palette.copy(swatchIds = keys.map { require(it is String && it.isNotBlank()); it })
+            }
+        }
+
+
         fun atomicWriteText(target: File, text: String) {
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, ".${target.name}.tmp")
@@ -256,9 +297,8 @@ class UserPalettesStore(
             } catch (_: Exception) {
                 try {
                     Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                } catch (_: Exception) {
-                    if (target.exists()) target.delete()
-                    tmp.renameTo(target)
+                } finally {
+                    tmp.delete()
                 }
             }
         }
