@@ -713,6 +713,21 @@ int es_history_selective_undo(es_engine* e, int step) {
     });
 }
 
+int es_history_step_layer(es_engine* e, int step) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historyStepLayer(step); });
+}
+
+int es_history_selective_fade(es_engine* e, int step, float keep) {
+    return guardCall(e, [=](esquisse::Engine& eng) { return eng.historySelectiveUndo(step, keep); });
+}
+
+int es_history_selective_preview(es_engine* e, int step, float keep, int max_side, uint8_t* out, int* out_w,
+                                 int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.historySelectivePreview(step, keep, max_side, out, out_w, out_h);
+    });
+}
+
 int es_timelapse_set_hidden_layers(es_engine* e, const int32_t* layer_ids, int count) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setTimelapseHiddenLayers(layer_ids, count);
