@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">Sejajar</string>
+    <string name="shape_guide_speed">Garis gerak</string>
+    <string name="shape_guide_focus_handle">Pindahkan fokus</string>
+    <string name="persp_trace">Dua garis</string>
+    <string name="persp_trace_hint">Titik %1$d: tarik garis %2$d dari 2.</string>
+    <string name="persp_trace_parallel">Garis hampir sejajar. Tarik ulang garis kedua.</string>
+    <string name="shape_guide_section">Panduan garis</string>
+</resources>

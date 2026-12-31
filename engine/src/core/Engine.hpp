@@ -130,8 +130,11 @@ public:
 
     // --- Options de trait et d'affichage ---
     int setSymmetry(int mode, float cx, float cy, int radialCount);
+    int setSymmetryOrganic(float amount);
+    int setFillUnder(int px) noexcept;
     int setInputOptions(float stringPullDp, bool quickshape);
     int setStabilization(float amount);
+    int setSimSpeed(float minDpPerMs, float rangeDpPerMs);
     // Mode ombrage : au doigt (sans inclinaison réelle), le tampon reçoit une inclinaison virtuelle `tiltRad`
     // (0 < tiltRad <= pi/2) et un azimut simulé le long du trait. Sans effet sur les brosses à tiltResponse = 0.
     int setShading(bool on, float tiltRad);
@@ -205,6 +208,7 @@ public:
                               char* warnings, int warningsSize);
     int exportBand(float scale, int y0, int h, std::uint8_t* outRgba);
     int renderThumbnail(int maxSide, std::uint8_t* out, int* outW, int* outH);
+    int thumbnailStep(int maxSide, bool restart, int budgetUs, std::uint8_t* out, int* outW, int* outH);
 
     // --- Historique non linéaire et timelapse (v2) ---
     int historyCount();
@@ -286,11 +290,16 @@ public:
     int vectorPathRemove(int layerId, int pathIndex);
     int vectorPathTranslate(int layerId, int pathIndex, float dx, float dy);
     int vectorLayerRasterize(int layerId);
+    /// Chemins que la dernière gomme vectorielle n'a pas pu couper (calcul trop lourd) : à signaler.
+    int vectorEraserSkipped() const noexcept { return vectorEraserSkipped_; }
+    int vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx);
+    int shadingPass(int sourceId, float lightDirX, float lightDirY, int distancePx, std::uint32_t argb);
     int exportSvg(const char* path, int flags);
     int importSvgLayer(const char* path);
     static int importSvgDocument(const char* srcPath, const char* destDir, int canvasMaxSide);
     // La pointe est gardée par le moteur : rendue à chaque glInit et transmise aux moteurs temporaires de rejeu.
     int registerBrushTip(int tipId, const std::uint8_t* alpha, int w, int h);
+    bool findBrushTip(int tipId, const std::uint8_t*& outAlpha, int& outW, int& outH) const noexcept;
 
     // --- Guides de perspective (v2.6, spec 08-A) ---
     int setPerspectiveGuides(int vpCount, const float* vpXy, bool snap);
@@ -306,7 +315,13 @@ public:
                    std::uint32_t argb, int align, float angleDeg);
     int liquifyBeginSession();
     int liquifyEndSession();
-    int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints);
+    int liquifyStroke(int mode, float radiusPx, float strength, const float* xy, int nPoints,
+                      const float* pressure = nullptr);
+    // Aperçu du geste en cours : rien n'est écrit. [xy] tient tout le geste ; seuls les points nouveaux sont calculés.
+    int liquifyPreview(int mode, float radiusPx, float strength, const float* xy, const float* pressure, int nPoints);
+    int liquifyPreviewCancel();
+    // Pic des tampons de tuiles de l'aperçu (sorties et sources), pour vérifier sa borne.
+    std::size_t liquifyPreviewPeakBytes() const noexcept { return liquifyPreviewPeak_; }
 
     // --- Trait ---
     int beginStroke(int brush, float baseRadius, std::uint32_t color, float opacity,
@@ -388,7 +403,18 @@ public:
     AsyncTilePack& tilesPack() noexcept { return tilesPack_; }
     AsyncTilePack& undoPack() noexcept { return undoPack_; }
 
+    /// Expérimentations A/B (ES_EXPERIMENT_*), voir EngineExperiments.cpp.
+    int setExperiments(std::uint32_t flags);
+    /// Tuiles de calques projetés (liés ou transformés) calculées depuis la création : sert aux tests d'export.
+    std::uint64_t rasterProjectionCount() const noexcept { return rasterProjectionCount_; }
+
 private:
+    bool compressInactiveLayers(std::chrono::steady_clock::time_point deadline);
+    void presentFront(const float view[9], CanvasRect dirty, const Dab* screenOnly, int count);
+
+    std::uint32_t experiments_ = 0;
+    mutable std::uint64_t rasterProjectionCount_ = 0;
+    CanvasRect lodDirty_{}; // zone affichée sans grain, à redessiner au lever
     struct UndoTileSnapshot {
         // Gpu (évolution 17, phase 4) : contenu gardé dans l'emplacement gpuSlot de l'atlas du rendu.
         enum class Kind : std::uint8_t { Empty, Uniform, Compressed, Raw, Spilled, Gpu };
@@ -418,7 +444,8 @@ private:
     // Structure : opération de groupe (évolution 19), décrite par TreeChange et les images de tuiles d'avant.
     // Mask : seuls les drapeaux d'un masque (et ses tuiles) changent ; persistée (kMaskPropsPlane), contrairement aux
     // autres changements.
-    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask };
+    // Props : seuls les réglages d'un calque changent (UndoEntry::props) ; persistée (state.bin v14).
+    enum class LayerChange : std::uint8_t { None, Remove, Insert, Structure, Mask, Props };
 
     // Retour à l'arbre d'avant une opération : retirer les nœuds de `takeOut` et de `nodes`, puis replacer `nodes`
     // après `anchorId`. Les propriétés courantes d'un nœud toujours présent sont conservées (seul son parent et sa
@@ -443,11 +470,17 @@ private:
         std::uint64_t stepId = nextStepId();
         std::vector<UndoTileSnapshot> tiles;
         bool spilled = false;
+        bool persistedBeforeCheckpoint = false;
         std::size_t ramBytes = 0;
         LayerChange layerChange = LayerChange::None;
         LayerState layerState;
         std::int32_t layerIndex = 0;
         TreeChange tree;
+        LayerPropsStep props;
+        // Rejeu seulement : rétablissement abandonné par un réglage, gardé pour un REDO écrit par une ancienne appli.
+        bool replayOnlyRedo = false;
+        // Rejeu seulement : évincée de l'historique en direct, gardée pour les commandes d'une ancienne appli.
+        bool evicted = false;
         std::vector<MaskProps> maskProps;
         bool hasCanvasResize = false;
         std::uint32_t prevCanvasW = 0;
@@ -466,6 +499,8 @@ private:
         // Calques vectoriels modifiés par une opération de toile ou fusion vers le bas : état d'avant pour annulation exacte.
         std::vector<VectorLayerBackup> canvasVectorMetas;
     };
+
+    static bool isUndoEntryPersistableInState(const UndoEntry& e) noexcept;
 
     // Transformation en cours (aperçu GPU, rien n'est écrit dans le magasin avant commit).
     struct TransformSession {
@@ -500,6 +535,8 @@ private:
         float cx = 0.0f;
         float cy = 0.0f;
         int radialCount = 0;
+        float organic = 0.0f;      // variation des branches reflétées (0 = copies exactes)
+        std::uint64_t seed = 0;    // graine du trait : mêmes variations en direct, en prédiction et au rejeu
     };
 
     // --- Helpers internes ---
@@ -650,6 +687,15 @@ private:
     bool gpuHistoryUsable() const;
     bool gpuFreeSlots(std::size_t want, std::vector<int>& out);
     void syncGpuDirtyToStore(std::size_t maxTiles = static_cast<std::size_t>(-1));
+    // Historique des réglages de calque (journal : voir RecordCodec.hpp, section 10).
+    static LayerSettings layerSettings(const LayerState& node) noexcept;
+    void pushPropsStep(const LayerPropsStep& step);
+    void appendPropsEntry(const LayerPropsStep& step);
+    bool movePropsStep(bool isUndo, std::uint32_t layerId);
+    void finishReplay();
+    int undoRedoProps(bool isUndo);
+    void dropStalePropsSteps(bool isUndo);
+    void applyPropsMark(const PropsMarkRecord& mark);
     bool materializeGpuEntry(UndoEntry& entry);
     bool materializeAllGpuHistory();
     static bool entryHasGpu(const UndoEntry& entry) noexcept;
@@ -659,6 +705,7 @@ private:
     int tryGpuUndoRedo(bool isUndo);   // -1 : non applicable (chemin de référence)
     void snapshotFromPixels(const std::uint8_t* pixels, UndoTileSnapshot& snap);
     bool decodeSnapshotToPixels(const UndoTileSnapshot& snap, std::vector<std::uint8_t>& outPixels, bool& outIsEmpty);
+    void enforceStepLimit(std::deque<UndoEntry>& stack) const;
     void enforceUndoLimits();
     bool spillUndoEntry(UndoEntry& entry);
     void spillAllUndoToDisk();
@@ -690,6 +737,7 @@ private:
     void restoreActiveTilesInRect(const CanvasRect& r);
 
     static int symmetryBranchCount(const SymmetryOptions& sym) noexcept;
+    static SymmetryOptions symmetryOf(const StrokeBeginPayload& stroke) noexcept;
     static Dab transformDabForBranch(const Dab& d, const SymmetryOptions& sym, int branch) noexcept;
     static void expandSymmetryDabs(const std::vector<Dab>& in, const SymmetryOptions& sym, std::vector<Dab>& out);
     static void collectTouchedTiles(const std::vector<Dab>& dabs, std::uint32_t canvasW, std::uint32_t canvasH,
@@ -722,12 +770,27 @@ private:
                           std::vector<std::uint8_t>& compTile,
                           std::vector<std::uint8_t>& layerTile,
                           std::vector<std::uint8_t>& clipTile) const;
+    struct LiveThumbnail {
+        int maxSide = 0;   // côté demandé au départ : le tampon de l'appelant est dimensionné sur lui
+        int width = 0;
+        int height = 0;
+        int canvasW = 0;
+        int canvasH = 0;
+        int nextTile = 0;
+        std::vector<std::uint64_t> acc;
+        std::vector<std::uint8_t> compTile, layerTile, clipTile;
+    };
+    std::unique_ptr<LiveThumbnail> liveThumbnail_;
+    void accumulateScaledTile(const std::uint8_t* compTile, int tx, int ty, int rStart, int rEnd, int scaledW,
+                              int scaledH, int y0, int h, std::uint64_t* acc) const;
+    static void resolveScaledPixels(const std::uint64_t* acc, std::size_t pixels, std::uint8_t* outRgba);
     int renderScaledBand(int scaledW, int scaledH, int y0, int h, std::uint8_t* outRgba,
                          std::uint64_t* outComposeNs = nullptr,
                          std::uint64_t* outDownscaleNs = nullptr) const;
     int executeFill(std::uint32_t layerId, float cx, float cy, std::uint32_t argb,
                     float tolerance, int gapPx, bool referenceAll,
-                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false);
+                    bool recordUndo, bool updateBackend, const SelectionDesc& sel, bool targetMask = false,
+                    int underPx = 0);
     int executeImportImage(const std::uint8_t* rgba, int w, int h, int mode,
                            std::uint32_t layerId, std::int32_t insertIndex, bool updateBackend, int x, int y,
                            std::uint64_t flatIndexSeq = 0);
@@ -873,6 +936,7 @@ private:
     float inputStringPullDp_ = 0.0f;
     bool tailFromPendingStart_ = true;
     float stabilization_ = 0.0f;
+    float simSpeedMin_ = 0.0f, simSpeedRange_ = 0.0f;   // 0 : valeurs de InputProfile
     ShadingStage shading_{};
     bool quickShapeEnabled_ = false;
     PresentOptions presentOptions_{};
@@ -961,6 +1025,14 @@ private:
     void evictOldestWetTileIfNeeded();
     void importWetTileEntries(const std::vector<WetTileEntry>& tiles);
     bool strokeDepositsMoisture_ = false;
+    float strokeWetPickup_ = 0.0f;
+    int fillUnderPx_ = 0;
+    std::vector<WetSpot> strokeWetMap_;   // non vide : mélange évolutif (specs/evolutions/22)
+    std::vector<WetSpot> wetSpotsOf(int layerId, double timestampMs) const;
+    // Copies des tampons dont le flow porte la part de mélange locale : à passer à stampDirect avec une force de 1.
+    std::vector<Dab> evolvingMixDabs(const std::vector<Dab>& dabs, const std::vector<WetSpot>& map, int branches,
+                                     const BrushParams& params, float pickup, int tileableMode) const;
+    void stampEvolvingMix(const std::vector<Dab>& mixed, int branches, const StrokeStyle& style);
     RawSample strokeFirstRaw_{};
     float strokeWetSampleX_ = 0.0f;
     float strokeWetSampleY_ = 0.0f;
@@ -1043,7 +1115,12 @@ private:
     void applyVectorStroke(std::uint32_t layerId, const std::vector<BrushSample>& samples,
                            int preset, const BrushParams& params, std::uint32_t color,
                            float opacity, const SymmetryOptions& sym,
-                           bool recordUndo, bool updateBackend);
+                           bool vectorCut, bool recordUndo, bool updateBackend);
+    int vectorEraserSkipped_ = 0;
+    bool cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept;
+    int applyShadePass(const LayerOpPayload& op, bool updateBackend);
+    int renderShadow(const LayerOpPayload& op, std::vector<TileKey>& written);
+    void commitShadow(const LayerOpPayload& op, const std::vector<TileKey>& written, bool updateBackend);
     void rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMeta& meta, UndoEntry* undoEntry);
     void clearLayerPixelTiles(std::uint32_t layerId, UndoEntry* undoEntry);
     void applyAdjustLayerToTileRange(const LayerState& adjLayer, int tx, int ty, std::size_t pStart, std::size_t pEnd,
@@ -1064,6 +1141,25 @@ private:
     std::uint32_t liquifyLayerId_ = 0;
     std::unordered_map<TileKey, UndoTileSnapshot> liquifyRefTiles_;
     std::size_t liquifyRefBytes_ = 0;
+
+    struct LiquifyPreview {
+        struct Tile {
+            std::vector<std::uint8_t> pixels;
+            std::uint64_t used = 0;
+        };
+        std::uint32_t layerId = 0;
+        int mode = -1;
+        float radius = 0.0f;
+        float strength = 0.0f;
+        int done = 0;
+        std::uint64_t clock = 0;
+        std::unordered_map<TileKey, Tile> tiles;
+        std::unordered_set<std::uint32_t> shown;   // (ty << 16) | tx envoyées au rendu
+    } liquifyPreview_;
+    std::size_t liquifyPreviewPeak_ = 0;
+    int checkLiquify(int mode, float radiusPx, float strength, const float* xy, const float* pressure,
+                     int nPoints) const;
+    void discardLiquifyPreview() noexcept;
 
     // Aperçu d'opacité de calque (P3.1)
     std::uint32_t opacityPreviewLayerId_ = 0;

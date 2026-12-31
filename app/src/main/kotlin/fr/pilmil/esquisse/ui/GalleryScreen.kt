@@ -2153,7 +2153,8 @@ private fun CustomFeuilletDialog(
     val adaptedDpi = remember(printMode, fits, paper, budget) {
         if (printMode && !fits && dimensions != null) CanvasFormats.lowerCompatibleDpi(paper, budget) else null
     }
-    val advisedLayers = AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
+    val advisedLayers = capabilities?.advisedLayerCount
+        ?: AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
     val highDefPresets = capabilities?.highDefPresets.orEmpty()
 
     AlertDialog(

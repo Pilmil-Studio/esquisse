@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">字间距</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">导入</string>
+    <string name="brush_choose_export">导出</string>
+    <string name="brush_choose_all">全选</string>
+    <string name="brush_choose_none">全不选</string>
+    <string name="brush_choose_count">已选 %1$d · 最多 %2$d</string>
+    <string name="brush_pack_export">导出笔刷包</string>
+    <string name="brush_pack_exported">笔刷包已导出</string>
+    <string name="brush_pack_failed">无法导出笔刷包</string>
+    <string name="journal_error_font">此页缺少某个文字图层的字体</string>
+    <string name="brush_pack_missing_tip">笔尖缺失，笔刷包未导出：%1$s</string>
+</resources>

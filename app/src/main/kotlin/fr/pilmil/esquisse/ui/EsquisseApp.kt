@@ -77,12 +77,21 @@ fun EsquisseApp(
     val prefsOrNull by prefsStore.preferencesFlow.collectAsState(initial = null)
 
     val dm = context.resources.displayMetrics
+    val sessionBudgetFlow = remember(context, dm.widthPixels, dm.heightPixels) {
+        MemoryBudget.sessionBudgetFlow(
+            context,
+            dm.widthPixels.coerceAtLeast(MemoryBudget.FALLBACK_CANVAS_WIDTH),
+            dm.heightPixels.coerceAtLeast(MemoryBudget.FALLBACK_CANVAS_HEIGHT),
+        )
+    }
     // Suit le classement de l'appareil ; le feuillet déjà ouvert garde le budget de son ouverture.
     val memoryBudget = rememberSessionBudget(dm.widthPixels, dm.heightPixels)
     val defaultPortraitSize = remember(memoryBudget) {
         MemoryBudget.defaultPortraitCanvasSize(memoryBudget, dm.widthPixels, dm.heightPixels)
     }
-    val sheetOps = remember(repository, memoryBudget) { SheetOps(repository, memoryBudget) }
+    val sheetOps = remember(repository, memoryBudget, sessionBudgetFlow) {
+        SheetOps(repository, memoryBudget, sessionBudgetFlow)
+    }
     val capabilitiesFlow = remember(sheetOps) { sheetOps.capabilitiesFlow() }
     val capabilities by capabilitiesFlow.collectAsState(initial = null)
 

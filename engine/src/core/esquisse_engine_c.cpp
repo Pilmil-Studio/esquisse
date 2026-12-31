@@ -11,7 +11,9 @@
 #include <chrono>
 #include <vector>
 
+#include "brush/BrushPreview.hpp"
 #include "core/Engine.hpp"
+#include "input/Calibration.hpp"
 #include "selection/GuidedFlats.hpp"
 #include "core/RenderBackend.hpp"
 #include "doc/SheetRasterSource.hpp"
@@ -362,6 +364,10 @@ int es_idle(es_engine* e, int budget_us) {
     return guardCall(e, [budget_us](esquisse::Engine& eng) { return eng.idle(budget_us); });
 }
 
+int es_set_experiments(es_engine* e, uint32_t flags) {
+    return guardCall(e, [flags](esquisse::Engine& eng) { return eng.setExperiments(flags); });
+}
+
 int es_set_perf_profile(es_engine* e, const es_perf_profile* p) {
     if (p == nullptr) {
         return ES_ERR_ARGUMENT;
@@ -453,6 +459,18 @@ int es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count
     });
 }
 
+int es_set_symmetry_organic(es_engine* e, float amount) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSymmetryOrganic(amount);
+    });
+}
+
+int es_set_fill_under(es_engine* e, int px) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setFillUnder(px);
+    });
+}
+
 int es_set_input_options(es_engine* e, float string_pull_dp, int quickshape) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setInputOptions(string_pull_dp, quickshape != 0);
@@ -469,6 +487,49 @@ int es_set_stabilization(es_engine* e, float amount) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.setStabilization(amount);
     });
+}
+
+int es_set_sim_speed(es_engine* e, float min_dp_per_ms, float range_dp_per_ms) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.setSimSpeed(min_dp_per_ms, range_dp_per_ms);
+    });
+}
+
+int es_calibrate_input(const es_raw_sample* steady, int n_steady, const es_raw_sample* varied, int n_varied,
+                       float dp_per_px, es_calibration* out) {
+    if (out == nullptr || n_steady < 0 || n_varied < 0 || (n_steady > 0 && steady == nullptr) ||
+        (n_varied > 0 && varied == nullptr) || !(dp_per_px > 0.0f)) {
+        return ES_ERR_ARGUMENT;
+    }
+    *out = es_calibration{};
+    try {
+        const auto convert = [](const es_raw_sample* s, int n) {
+            std::vector<esquisse::RawSample> v;
+            v.reserve(static_cast<std::size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                v.push_back({s[i].sx, s[i].sy, s[i].t_ms, s[i].pressure, s[i].touch_major, s[i].tilt,
+                             s[i].orientation});
+            }
+            return v;
+        };
+        const esquisse::CalibrationResult r =
+            esquisse::calibrateInput(convert(steady, n_steady), convert(varied, n_varied), dp_per_px);
+        out->has_stabilization = r.hasStabilization ? 1 : 0;
+        out->stabilization_pct = r.stabilizationPct;
+        out->residual_raw_dp = r.residualRawDp;
+        out->residual_chosen_dp = r.residualChosenDp;
+        out->has_pressure = r.hasPressure ? 1 : 0;
+        out->pressure_min = r.pressureMin;
+        out->pressure_max = r.pressureMax;
+        out->has_speed = r.hasSpeed ? 1 : 0;
+        out->speed_min_dp_per_ms = r.speedMinDpPerMs;
+        out->speed_range_dp_per_ms = r.speedRangeDpPerMs;
+    } catch (const std::bad_alloc&) {
+        return ES_ERR_MEMORY;
+    } catch (...) {
+        return ES_ERR_ARGUMENT;
+    }
+    return ES_OK;
 }
 
 int es_stroke_constrain(es_engine* e, int constrained) {
@@ -588,6 +649,12 @@ int es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba) 
 int es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h) {
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.renderThumbnail(max_side, out, out_w, out_h);
+    });
+}
+
+int es_thumbnail_step(es_engine* e, int max_side, int restart, int budget_us, uint8_t* out, int* out_w, int* out_h) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.thumbnailStep(max_side, restart != 0, budget_us, out, out_w, out_h);
     });
 }
 
@@ -738,6 +805,66 @@ int es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32_
 
 int es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.registerBrushTip(tip_id, alpha, w, h); });
+}
+
+int es_brush_render_preview(es_engine* e, int brush, float base_radius, uint32_t color_argb, float opacity,
+                            const es_brush_overrides* overrides, const es_brush_dynamics* dynamics,
+                            int out_w, int out_h, uint8_t* out_rgba) {
+    if (out_rgba == nullptr || out_w < 16 || out_w > 1024 || out_h < 8 || out_h > 512) {
+        return ES_ERR_ARGUMENT;
+    }
+    if (brush < 0 || brush > static_cast<int>(esquisse::BrushPreset::Clone)) {
+        return ES_ERR_ARGUMENT;
+    }
+    const auto preset = static_cast<esquisse::BrushPreset>(brush);
+    const bool hasDyn = (dynamics != nullptr && dynamics->struct_size >= sizeof(es_brush_dynamics));
+    const auto params = esquisse::effectivePreviewBrushParams(
+        preset,
+        base_radius,
+        out_h,
+        overrides ? &overrides->grain_strength : nullptr,
+        overrides ? &overrides->hardness : nullptr,
+        overrides ? &overrides->speed_sensitivity : nullptr,
+        overrides ? &overrides->start_style : nullptr,
+        overrides ? &overrides->end_style : nullptr,
+        overrides ? &overrides->scatter : nullptr,
+        overrides ? &overrides->tilt_response : nullptr,
+        overrides ? &overrides->fixed_aspect : nullptr,
+        overrides ? &overrides->tip_shape : nullptr,
+        overrides ? &overrides->wetness : nullptr,
+        hasDyn ? &dynamics->spacing_ratio : nullptr,
+        hasDyn ? &dynamics->angle_jitter : nullptr,
+        hasDyn ? &dynamics->dwell_boost : nullptr,
+        hasDyn ? &dynamics->grain_anchor : nullptr,
+        hasDyn ? &dynamics->hue_jitter : nullptr,
+        hasDyn ? &dynamics->sat_jitter : nullptr,
+        hasDyn ? &dynamics->light_jitter : nullptr,
+        hasDyn ? &dynamics->opacity_jitter : nullptr,
+        hasDyn ? &dynamics->contour_noise : nullptr,
+        hasDyn ? &dynamics->dual_tip_shape : nullptr,
+        hasDyn ? &dynamics->dual_tip_scale : nullptr,
+        hasDyn ? &dynamics->dual_tip_strength : nullptr,
+        hasDyn ? &dynamics->pressure_gamma : nullptr,
+        hasDyn ? &dynamics->bitmap_tip_id : nullptr);
+
+    esquisse::BrushPreviewRequest req;
+    req.preset = preset;
+    req.params = params;
+    req.opacity = opacity;
+    req.colorArgb = color_argb;
+    req.outWidth = out_w;
+    req.outHeight = out_h;
+    req.baseRadiusPx = base_radius;
+
+    if (e != nullptr && e->impl != nullptr && params.bitmapTipId >= 0) {
+        const std::uint8_t* tipAlpha = nullptr;
+        int tipW = 0;
+        int tipH = 0;
+        if (e->impl->findBrushTip(params.bitmapTipId, tipAlpha, tipW, tipH)) {
+            req.bitmapTip = {tipAlpha, tipW, tipH};
+        }
+    }
+    return esquisse::renderBrushPreview(req, out_rgba) ? ES_OK : ES_ERR_STATE;
 }
 
 int es_adjust_preview(es_engine* e, const es_adjust_v2* a) {
@@ -960,6 +1087,24 @@ int es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
     return guardCall(e, [=](esquisse::Engine& eng) {
         return eng.liquifyStroke(mode, radius_px, strength, xy, n_points);
     });
+}
+
+int es_liquify_stroke_pressure(es_engine* e, int mode, float radius_px, float strength,
+                               const float* xy, const float* pressure, int n_points) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.liquifyStroke(mode, radius_px, strength, xy, n_points, pressure);
+    });
+}
+
+int es_liquify_preview(es_engine* e, int mode, float radius_px, float strength,
+                       const float* xy, const float* pressure, int n_points) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.liquifyPreview(mode, radius_px, strength, xy, pressure, n_points);
+    });
+}
+
+int es_liquify_preview_cancel(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.liquifyPreviewCancel(); });
 }
 
 int es_transform_commit(es_engine* e) {
@@ -1213,6 +1358,23 @@ int es_vector_path_remove(es_engine* e, int layer_id, int path_index) {
 
 int es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy) {
     return guardCall(e, [=](esquisse::Engine& eng) { return eng.vectorPathTranslate(layer_id, path_index, dx, dy); });
+}
+
+int es_vector_eraser_skipped(es_engine* e) {
+    return guardCall(e, [](esquisse::Engine& eng) { return eng.vectorEraserSkipped(); });
+}
+
+int es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.vectorEraseIntersection(layer_id, cx, cy, tolerance_px);
+    });
+}
+
+int es_shading_pass(es_engine* e, int source_layer_id, float light_dir_x, float light_dir_y, int distance_px,
+                    uint32_t argb) {
+    return guardCall(e, [=](esquisse::Engine& eng) {
+        return eng.shadingPass(source_layer_id, light_dir_x, light_dir_y, distance_px, argb);
+    });
 }
 
 int es_vector_layer_rasterize(es_engine* e, int layer_id) {

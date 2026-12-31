@@ -44,7 +44,8 @@ bool rasterizeUtf8Text(
     int align,
     float angleDeg,
     int canvasW, int canvasH,
-    RasterizedText& out) {
+    RasterizedText& out,
+    float letterSpacingPx) {
     out = RasterizedText{};
     if (!fontTtf || fontSize < 12 || !utf8Text || fontPx <= 0.5f || canvasW <= 0 || canvasH <= 0) {
         return false;
@@ -91,7 +92,7 @@ bool rasterizeUtf8Text(
             lineW += static_cast<float>(adv) * scale;
             if (i + 1 < line.size()) {
                 const int gNext = stbtt_FindGlyphIndex(&font, static_cast<int>(line[i + 1]));
-                lineW += static_cast<float>(stbtt_GetGlyphKernAdvance(&font, g, gNext)) * scale;
+                lineW += static_cast<float>(stbtt_GetGlyphKernAdvance(&font, g, gNext)) * scale + letterSpacingPx;
             }
         }
         float penX = 0.0f;
@@ -119,7 +120,7 @@ bool rasterizeUtf8Text(
             penX += static_cast<float>(adv) * scale;
             if (i + 1 < line.size()) {
                 const int gNext = stbtt_FindGlyphIndex(&font, static_cast<int>(line[i + 1]));
-                penX += static_cast<float>(stbtt_GetGlyphKernAdvance(&font, g, gNext)) * scale;
+                penX += static_cast<float>(stbtt_GetGlyphKernAdvance(&font, g, gNext)) * scale + letterSpacingPx;
             }
         }
     }

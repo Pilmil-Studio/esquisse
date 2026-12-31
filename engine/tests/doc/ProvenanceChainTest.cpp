@@ -480,6 +480,22 @@ TEST(ProvenanceStatsTest, CountsStrokesSamplesAndKinematics) {
     EXPECT_EQ(s.disclosures.importRecordSeqs, std::vector<std::uint64_t>{r.back().seq});
 }
 
+TEST(ProvenanceStatsTest, VectorCuttingEraserKeepsItsInputSource) {
+    StrokeBeginPayload p{};
+    p.layerId = 1;
+    p.vectorCut = true;
+    p.inputSourceFlags = 2u | kInputHardwarePressure | kInputHardwareTilt;
+    std::vector<JournalRecord> r{genesisRecord()};
+    const auto add = [&r](RecordType t, Bytes b) { r.push_back({t, r.back().seq + 1, std::move(b)}); };
+    add(RecordType::STROKE_BEGIN, encodeStrokeBegin(p));
+    add(RecordType::STROKE_SAMPLES, strokeSamples(10));
+    add(RecordType::STROKE_END, strokeEnd(100, 400, 0, 300, 0));
+    const ProvenanceStats s = chainOf(r).stats();
+    EXPECT_EQ(s.strokesByInput, (std::array<std::uint64_t, 5>{0, 0, 1, 0, 0}));
+    EXPECT_EQ(s.samplesWithHardwarePressure, 10u);
+    EXPECT_EQ(s.samplesWithTilt, 10u);
+}
+
 TEST(ProvenanceStatsTest, PauseHistogramIsMonotonicAndCoversU32) {
     std::size_t previous = 0;
     for (std::uint64_t v = 1; v <= 0xFFFFFFFFull; v += 1 + v / 50) {

@@ -1,5 +1,6 @@
 package fr.pilmil.esquisse.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import android.graphics.Bitmap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -257,6 +258,7 @@ internal fun BoxScope.SketchReferenceWindow(
     isEraserSelectedState: MutableState<Boolean>,
     callbacks: SketchCallbacks,
     haptic: HapticFeedback,
+    onAddImages: () -> Unit,
 ) {
     var referenceState by referenceStateState
     val referenceBitmap by referenceBitmapState
@@ -276,15 +278,39 @@ internal fun BoxScope.SketchReferenceWindow(
             screenH = rootSize.height.toFloat(),
             drawingFade = { chromeFade.alpha.value },
             onCommit = { s ->
-                referenceState = s
-                persistReference(s)
+                applyReference(s, referenceStateState, referenceBitmapState, referenceRevisionState, persistReference)
+            },
+            onAddImages = onAddImages,
+            onRemoveImage = {
+                val next = fr.pilmil.esquisse.reference.ReferenceBoard.removeActive(refState)
+                if (next != null) {
+                    // Annulable comme la fermeture : le fichier n'est effacé qu'après le délai.
+                    referenceRemoved = refState
+                    applyReference(next, referenceStateState, referenceBitmapState, referenceRevisionState, persistReference)
+                }
+            },
+            boardContent = {
+                ReferenceGrid(
+                    thumbs = rememberReferenceThumbs(feuillet.dir, refState.images, referenceRevision),
+                    count = refState.images.size,
+                    onPick = { index ->
+                        applyReference(
+                            fr.pilmil.esquisse.reference.ReferenceBoard.select(refState, index),
+                            referenceStateState,
+                            referenceBitmapState,
+                            referenceRevisionState,
+                            persistReference,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             },
             onColorPicked = { x, y, fallback ->
                 val dir = feuillet.dir
                 val revision = referenceRevision
                 scope.launch {
                     val argb = withContext(Dispatchers.IO) {
-                        fr.pilmil.esquisse.reference.ReferenceImageStore.sampleColor(dir, x, y)
+                        fr.pilmil.esquisse.reference.ReferenceImageStore.sampleColor(dir, x, y, refState.activeFile)
                     } ?: fallback
                     if (referenceRevision == revision && referenceState != null) {
                         previousColor = selectedColor

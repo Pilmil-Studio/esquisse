@@ -221,6 +221,13 @@ data class AdjustV2(
     }
 }
 
+/** Décalage de teinte, saturation et clarté : -1..1 (0..1 pour le tirage par trait). */
+data class ColorShift(val hue: Float = 0f, val sat: Float = 0f, val light: Float = 0f) {
+    companion object {
+        val NONE = ColorShift()
+    }
+}
+
 /**
  * Dynamique étendue d'une brosse (`es_brush_dynamics`). Pour spacingRatio, angleJitter, dwellBoost, grainAnchor,
  * dualTipShape et bitmapTipId, une valeur négative garde celle du preset.
@@ -240,6 +247,22 @@ data class BrushDynamics(
     val dualTipStrength: Float = 0f,
     val pressureGamma: Float = 1f,
     val bitmapTipId: Int = -1,
+    /** Couleur : tirage commun à tout le trait (0..1), puis réponses à la pression, à l'inclinaison, à la vitesse. */
+    val strokeColor: ColorShift = ColorShift.NONE,
+    val pressureColor: ColorShift = ColorShift.NONE,
+    val tiltColor: ColorShift = ColorShift.NONE,
+    val speedColor: ColorShift = ColorShift.NONE,
+    /** Grain du papier dans la seconde pointe (0..1) et sa taille. */
+    val dualGrain: Float = 0f,
+    val dualGrainScale: Float = 1f,
+    /** Finition de pointe à la levée (0..1). */
+    val liftTaper: Float = 0f,
+    /** Mélange pigmentaire spectral avec la peinture du dessous. */
+    val spectralMix: Boolean = false,
+    /** Brosse sèche : les passages lents s'accumulent sur le grain. */
+    val dryAccumulation: Boolean = false,
+    /** Le mélange humide se charge et se vide le long du geste. */
+    val wetEvolve: Boolean = false,
 ) {
     /** Vrai quand le moteur recevrait exactement ce que donne un trait sans dynamique. */
     val isNeutral: Boolean get() = this == NEUTRAL
@@ -248,9 +271,14 @@ data class BrushDynamics(
     fun floats(): FloatArray = floatArrayOf(
         spacingRatio, angleJitter, dwellBoost, hueJitter, satJitter, lightJitter, opacityJitter,
         contourNoise, dualTipScale, dualTipStrength, pressureGamma,
+        strokeColor.hue, strokeColor.sat, strokeColor.light,
+        pressureColor.hue, pressureColor.sat, pressureColor.light,
+        tiltColor.hue, tiltColor.sat, tiltColor.light,
+        speedColor.hue, speedColor.sat, speedColor.light,
+        dualGrain, dualGrainScale, liftTaper,
     )
 
-    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId)
+    fun ints(): IntArray = intArrayOf(grainAnchor, dualTipShape, bitmapTipId, if (spectralMix) 1 else 0, if (dryAccumulation) 1 else 0, if (wetEvolve) 1 else 0)
 
     companion object {
         val NEUTRAL = BrushDynamics()
@@ -259,6 +287,8 @@ data class BrushDynamics(
         const val GAMMA_MAX = 2.5f
         const val DUAL_SCALE_MIN = 0.3f
         const val DUAL_SCALE_MAX = 3f
+        const val DUAL_GRAIN_SCALE_MIN = 0.25f
+        const val DUAL_GRAIN_SCALE_MAX = 8f
 
         /** Espacement des tampons, en part du rayon (bornes du moteur). */
         const val SPACING_MIN = 0.05f
@@ -346,6 +376,8 @@ data class TextLayerInfo(
     val align: Int,
     val fontId: String,
     val text: String,
+    /** Espacement ajouté entre les lettres, en fraction de [fontPx]. */
+    val letterSpacing: Float = 0f,
 )
 
 object TextLayerRules {

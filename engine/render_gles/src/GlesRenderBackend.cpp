@@ -282,6 +282,7 @@ public:
     void unregisterBitmapTip(std::int32_t id) override;
     void clearBitmapTips() override;
     void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) override;
+    void setTipMipmaps(bool enabled) override;
 
     void setTileablePreview(bool enabled) noexcept override { tileMode_ = enabled ? 1 : 0; }
     bool tileablePreview() const noexcept override { return tileMode_ != 0; }
@@ -383,7 +384,8 @@ private:
 
     // Emplacements d'uniformes de la dynamique étendue (programmes compilés avec ESQ_EXTENDED seulement).
     struct DynamicsLocs {
-        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, tipMip = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint dualGrain = -1, dualGrainScale = -1;
     };
     struct CloneLocs {
         GLint tex = -1, offset = -1, wrap = -1;
@@ -396,7 +398,7 @@ private:
     };
     struct DabsProgram {
         GLuint prog = 0;
-        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1;
+        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1, grainLift = -1;
         GLint paperTex = -1, grayscale = -1, clipBaseTex = -1, activeClipped = -1, hasClipBaseTex = -1;
         GLint hasSel = -1, selTex = -1, jitterOn = -1, baseColour = -1, jitterAmp = -1, clone = -1;
         CloneLocs cloneLocs;
@@ -501,6 +503,7 @@ private:
     GLuint currentFinalFbo() const noexcept;
     bool ensureGroupLevel(int depth) noexcept;
     bool ensureActiveSrcTarget() noexcept;
+    void blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept;
     bool ensureGroupMaskTex() noexcept;
     bool uploadGroupMask(const std::uint8_t* maskTile) noexcept;
     void freeGroupLevels(int fromDepth) noexcept;
@@ -542,11 +545,14 @@ private:
     std::unordered_map<std::int32_t, TipEntry> tips_;
     std::vector<GLuint> retiredTips_;   // textures remplacées, supprimées au prochain tracé (contexte GL courant)
     std::uint64_t tipUseSeq_ = 0;
+    bool tipMipmaps_ = false;
     std::int32_t bitmapTipId_ = -1;
     float contourNoise_ = 0.0f;
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint32_t strokeSeed16_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool extendedFailed_ = false;       // variante refusée par le pilote : trait sans dynamique étendue
@@ -686,6 +692,13 @@ private:
     GLint commitWetColorLoc_ = -1;
     GLint commitWetOpacityLoc_ = -1;
     GLint commitWetEraseLoc_ = -1;
+    GLint commitWetPaperLoc_ = -1;
+    GLint commitPigSpectralLoc_ = -1;
+    // 0 : fusion simple ; 1 : pigment ; 2 : spectral. La gomme n'en a pas.
+    int pigmentMode() const noexcept { return style_.erase ? 0 : style_.spectral ? 2 : (style_.pigment ? 1 : 0); }
+    GLint finBegPaperLoc_ = -1;
+    // 0 : peinture ; 1 : gomme ; 2 : gomme grainée « mie de pain ».
+    int eraseMode() const noexcept { return style_.erase ? (style_.grainLift ? 2 : 1) : 0; }
 
     GLuint commitWetPigmentProg_ = 0;
     GLint commitPigDstRectLoc_ = -1;
@@ -792,6 +805,7 @@ private:
     GLint presCanActiveClippedLoc_ = -1;
     GLint presCanHasClipBaseTexLoc_ = -1;
     GLint presCanFinalModeLoc_ = -1;
+    GLint presCanActiveBlendLoc_ = -1;
     StrokeSourceLocs presCanStrokeSrc_;
     GLint presCanMaskTargetLoc_ = -1;
     GLint presCanMaskedTexLoc_ = -1;
@@ -856,9 +870,12 @@ GlesRenderBackendImpl::DynamicsLocs GlesRenderBackendImpl::dynamicsLocs(GLuint p
     l.contourNoise = glGetUniformLocation(prog, "uContourNoise");
     l.hasTip = glGetUniformLocation(prog, "uHasTip");
     l.tipTex = glGetUniformLocation(prog, "uTipTex");
+    l.tipMip = glGetUniformLocation(prog, "uTipMip");
     l.dualShape = glGetUniformLocation(prog, "uDualShape");
     l.dualScale = glGetUniformLocation(prog, "uDualScale");
     l.dualStrength = glGetUniformLocation(prog, "uDualStrength");
+    l.dualGrain = glGetUniformLocation(prog, "uDualGrain");
+    l.dualGrainScale = glGetUniformLocation(prog, "uDualGrainScale");
     return l;
 }
 
@@ -906,6 +923,7 @@ bool GlesRenderBackendImpl::linkDabsProgram(DabsProgram& p, const char* defines)
     p.hardness = glGetUniformLocation(p.prog, "uHardness");
     p.opacity = glGetUniformLocation(p.prog, "uOpacity");
     p.grainStrength = glGetUniformLocation(p.prog, "uGrainStrength");
+    p.grainLift = glGetUniformLocation(p.prog, "uGrainLift");
     p.paperTex = glGetUniformLocation(p.prog, "uPaperTex");
     p.grayscale = glGetUniformLocation(p.prog, "uGrayscale");
     p.clipBaseTex = glGetUniformLocation(p.prog, "uClipBaseTex");
@@ -967,6 +985,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     commitWetColorLoc_ = glGetUniformLocation(commitWetProg_, "uColor");
     commitWetOpacityLoc_ = glGetUniformLocation(commitWetProg_, "uOpacity");
     commitWetEraseLoc_ = glGetUniformLocation(commitWetProg_, "uErase");
+    commitWetPaperLoc_ = glGetUniformLocation(commitWetProg_, "uPaperTex");
 
     commitPigDstRectLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uDstRect");
     commitPigCanvasSizeLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uCanvasSize");
@@ -977,6 +996,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     commitPigColorLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uColor");
     commitPigOpacityLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uOpacity");
     commitPigAlphaLockLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uAlphaLock");
+    commitPigSpectralLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uSpectral");
 
     compNormDstRectLoc_ = glGetUniformLocation(compositeNormalProg_, "uDstRect");
     compNormCanvasSizeLoc_ = glGetUniformLocation(compositeNormalProg_, "uCanvasSize");
@@ -1010,6 +1030,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     finBegStrokeEraseLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeErase");
     finBegStrokeAlphaLockLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeAlphaLock");
     finBegStrokePigmentLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokePigment");
+    finBegPaperLoc_ = glGetUniformLocation(finalBeginProg_, "uPaperTex");
     finBegActiveOpacityLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveOpacity");
     finBegActiveClippedLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveClipped");
     finBegHasClipBaseTexLoc_ = glGetUniformLocation(finalBeginProg_, "uHasClipBaseTex");
@@ -1057,6 +1078,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanActiveClippedLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveClipped");
     presCanHasClipBaseTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasClipBaseTex");
     presCanFinalModeLoc_ = glGetUniformLocation(presentCanvasProg_, "uFinalMode");
+    presCanActiveBlendLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveBlendMode");
     presCanMaskTargetLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskTarget");
     presCanMaskedTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskedLayerTex");
     presCanGrayscaleLoc_ = glGetUniformLocation(presentCanvasProg_, "uGrayscale");
@@ -1727,10 +1749,13 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
 }
 
 void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) {
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         freeWetColour();
     }
@@ -1753,6 +1778,20 @@ bool GlesRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8_
     unregisterBitmapTip(id);
     tips_[id].tip = std::move(tip);
     return true;
+}
+
+void GlesRenderBackendImpl::setTipMipmaps(bool enabled) {
+    if (enabled == tipMipmaps_) {
+        return;
+    }
+    tipMipmaps_ = enabled;
+    for (auto& [id, entry] : tips_) {
+        (void)id;
+        if (entry.tex != 0) {
+            retiredTips_.push_back(entry.tex);
+            entry.tex = 0; // recréée au prochain tracé
+        }
+    }
 }
 
 // L'enregistrement peut se faire sans contexte GL (avant init) : les textures ne sont touchées qu'au tracé.
@@ -1812,7 +1851,7 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tipMipmaps_ ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1820,6 +1859,9 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     const pixel_math::BitmapTip& tip = it->second.tip;
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tip.w, tip.h, 0, GL_RED, GL_UNSIGNED_BYTE, tip.alpha.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (tipMipmaps_) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     it->second.tex = tex;
     return tex;
@@ -1838,6 +1880,9 @@ void GlesRenderBackendImpl::applyDynamics(const DynamicsLocs& locs, int tipUnit)
     glUniform1i(locs.dualShape, dualTipOn() ? dualTipShape_ : -1);
     glUniform1f(locs.dualScale, dualTipScale_);
     glUniform1f(locs.dualStrength, dualTipStrength_);
+    glUniform1i(locs.tipMip, tipMipmaps_ ? 1 : 0);
+    glUniform1f(locs.dualGrain, dualGrain_);
+    glUniform1f(locs.dualGrainScale, dualGrainScale_);
 }
 
 void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool aligned) {
@@ -2199,7 +2244,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
     const bool useJitter = strokeSource() == 1;
 
     // Le clonage prime sur le pigment, comme dans le rendu CPU.
-    if (!style_.erase && style_.pigment && !useClone) {
+    if (pigmentMode() != 0 && !useClone) {
         ScopedFboViewport scoped;
         if (commitPingTex_ == 0) {
             commitPingW_ = std::min(kCommitChunk, canvasW_);
@@ -2244,6 +2289,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glUniform3fv(commitPigColorLoc_, 1, color);
                 glUniform1f(commitPigOpacityLoc_, opacity);
                 glUniform1i(commitPigAlphaLockLoc_, style_.alphaLock ? 1 : 0);
+                glUniform1i(commitPigSpectralLoc_, style_.spectral ? 1 : 0);
                 bindSelection(commitPigHasSelLoc_, commitPigSelTexLoc_);
 
                 glActiveTexture(GL_TEXTURE0);
@@ -2312,7 +2358,13 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
 
         glUniform3fv(commitWetColorLoc_, 1, color);
         glUniform1f(commitWetOpacityLoc_, opacity);
-        glUniform1i(commitWetEraseLoc_, style_.erase ? 1 : 0);
+        glUniform1i(commitWetEraseLoc_, eraseMode());
+        if (style_.grainLift) {
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, paperTex_);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        glUniform1i(commitWetPaperLoc_, 4);
         bindSelection(commitWetHasSelLoc_, commitWetSelTexLoc_);
 
         glActiveTexture(GL_TEXTURE0);
@@ -3150,9 +3202,14 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
                 static_cast<float>(copyW) / fw, static_cast<float>(copyH) / fh);
     glUniform3fv(finBegStrokeColorLoc_, 1, strokeColor);
     glUniform1f(finBegStrokeOpacityLoc_, cloneSourceMissing() ? 0.0f : std::clamp(style_.opacity, 0.0f, 1.0f));
-    glUniform1i(finBegStrokeEraseLoc_, style_.erase ? 1 : 0);
+    glUniform1i(finBegStrokeEraseLoc_, eraseMode());
+    if (style_.erase && style_.grainLift) {
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, paperTex_);
+    }
+    glUniform1i(finBegPaperLoc_, 4);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(finBegStrokePigmentLoc_, pigmentMode());
     glUniform1f(finBegActiveOpacityLoc_, activeOpacity_);
     glUniform1i(finBegActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(finBegHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
@@ -3213,7 +3270,12 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
     if (!ensureFinalTileTarget()) {
         return;
     }
-    drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    if (activeBlendMode_ != BlendMode::Normal && ensureActiveSrcTarget()) {
+        drawFinalBegin(1, finalTileFbo_, copyW, copyH, clipped);
+        blendActiveOntoFinal(copyW, copyH, clipped);
+    } else {
+        drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    }
     checkGlError("finalTileBegin");
 }
 
@@ -3495,11 +3557,15 @@ void GlesRenderBackendImpl::finalApplyActive() {
     if (!finalTileRect(clipped, copyW, copyH)) {
         return;
     }
-    // Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+    blendActiveOntoFinal(copyW, copyH, clipped);
+    checkGlError("finalApplyActive");
+}
+
+// Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+void GlesRenderBackendImpl::blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept {
     drawFinalBegin(2, activeSrcFbo_, copyW, copyH, clipped);
     blendTexOntoFbo(currentFinalFbo(), kTileSize, kTileSize, 0, 0, copyW, copyH, activeSrcTex_, 1.0f,
                     activeBlendMode_, false, false);
-    checkGlError("finalApplyActive");
 }
 
 void GlesRenderBackendImpl::finalGroupPop(float opacity, BlendMode mode, const std::uint8_t* clipBase,
@@ -3976,13 +4042,14 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform1f(presCanPaperGrainLoc_, std::max(0.0f, options_.paperGrain));
     glUniform3fv(presCanStrokeColorLoc_, 1, strokeColor);
     glUniform1f(presCanStrokeOpacityLoc_, strokeOpacity);
-    glUniform1i(presCanStrokeEraseLoc_, style_.erase ? 1 : 0);
+    glUniform1i(presCanStrokeEraseLoc_, eraseMode());
     glUniform1i(presCanStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(presCanStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(presCanStrokePigmentLoc_, pigmentMode());
     glUniform1f(presCanActiveOpacityLoc_, activeOpacity_);
     glUniform1i(presCanActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(presCanHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
     glUniform1i(presCanFinalModeLoc_, finalMode_ ? 1 : 0);
+    glUniform1i(presCanActiveBlendLoc_, static_cast<GLint>(activeBlendMode_));
     const bool presentMaskTarget = maskTargetLive();
     glUniform1i(presCanMaskTargetLoc_, presentMaskTarget ? 1 : 0);
     glUniform1i(presCanMaskedTexLoc_, 9);
@@ -4065,7 +4132,9 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glUniformMatrix3fv(p.view, 1, GL_FALSE, viewCol);
         glUniform2f(p.viewportSize, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
         glUniform1f(p.hardness, style_.hardness);
-        glUniform1f(p.opacity, screenStrokeOpacity);
+        const bool lift = style_.erase && style_.grainLift;
+        glUniform1f(p.opacity, lift ? strokeOpacity : screenStrokeOpacity);
+        glUniform1f(p.grainLift, lift ? activeOpacity_ : -1.0f);
         glUniform3fv(p.baseColour, 1, style_.erase ? paperColor : strokeColor);
         glUniform1i(p.jitterOn, (colourJitter_ && !style_.erase) ? 1 : 0);
         glUniform3fv(p.jitterAmp, 1, jitterAmp_);

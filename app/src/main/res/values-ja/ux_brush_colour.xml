@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">色の変化</string>
+    <string name="brush_colour_per_stroke">ストロークごと</string>
+    <string name="brush_colour_pressure">筆圧</string>
+    <string name="brush_colour_tilt">傾き</string>
+    <string name="brush_colour_speed">速度</string>
+    <string name="brush_colour_hue">色相のずれ</string>
+    <string name="brush_colour_sat">彩度のずれ</string>
+    <string name="brush_colour_light">明度のずれ</string>
+    <string name="brush_dual_grain">2つ目の先端の粒子</string>
+    <string name="brush_dual_grain_scale">粒子の大きさ</string>
+</resources>

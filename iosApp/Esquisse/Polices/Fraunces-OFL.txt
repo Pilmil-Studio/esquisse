@@ -1,0 +1,2 @@
+Fraunces. Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces).
+Licensed under the SIL Open Font License, Version 1.1. License text: see IBMPlex-OFL.txt, same license, or https://openfontlicense.org.

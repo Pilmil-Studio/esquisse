@@ -114,7 +114,7 @@ data class FeuilletMeta(
     val updatedAtMs: Long,
     /** Dernière vue (zoom, déplacement, rotation), pour la reprise exacte après arrêt forcé. */
     val view: SavedView? = null,
-    /** Fenêtre d'image de référence (évolution 3) ; l'image est `reference.jpg` dans le dossier du feuillet. */
+    /** Fenêtre d'image de référence (évolution 3) ; ses images sont dans le dossier du feuillet. */
     val reference: fr.pilmil.esquisse.reference.ReferenceState? = null,
     /**
      * `true` si le dessin de départ vient d'une importation ORA / PSD : cet état initial est dans les tuiles et non
@@ -149,6 +149,8 @@ data class FeuilletMeta(
     /** Dernier mode d'espace de travail actif pour ce feuillet (Carnet par défaut). */
     val workspaceMode: fr.pilmil.esquisse.atelier.WorkspaceMode = fr.pilmil.esquisse.atelier.WorkspaceMode.CARNET,
     val physicalPaper: fr.pilmil.esquisse.engine.PaperFormat? = null,
+    /** Planche de bande dessinée affichée sur la feuille ; null : aucune. */
+    val comicPanels: fr.pilmil.esquisse.atelier.ComicPanelSettings? = null,
 ) {
     val isVariant: Boolean get() = parentId != null
 }

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Goma</string>
+    <string name="aids_vector_eraser_hint">Toca un trazo para borrarlo hasta las intersecciones</string>
+    <string name="aids_vector_erased">Tramo borrado</string>
+    <string name="aids_vector_color">Color</string>
+    <string name="aids_vector_point_add">Punto +</string>
+    <string name="aids_vector_point_remove">Punto −</string>
+    <string name="aids_vector_simplify">Simplificar</string>
+    <string name="aids_comic_title">Páginas de cómic</string>
+    <string name="aids_comic_show">Viñetas</string>
+    <string name="aids_comic_cols">Columnas</string>
+    <string name="aids_comic_rows">Filas</string>
+    <string name="aids_comic_bleed">Sangrado</string>
+    <string name="aids_comic_gutter">Calle</string>
+    <string name="aids_comic_manga">Orden manga</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Sombreado</string>
+    <string name="aids_shadow_light">Luz</string>
+    <string name="aids_shadow_distance">Alcance</string>
+    <string name="aids_shadow_apply">Sombrear</string>
+    <string name="aids_shadow_done">Capa de sombra añadida</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Libro de proceso</string>
+    <string name="aids_book_export">Exportar</string>
+    <string name="aids_book_palette">Paleta</string>
+    <string name="aids_book_step">Paso %1$d</string>
+    <string name="aids_book_done">Libro de proceso guardado</string>
+    <string name="aids_vector_too_dense">Demasiados trazos para la goma de intersección</string>
+    <string name="aids_vector_eraser_incomplete">Algunos trazos demasiado densos no se han cortado</string>
+</resources>

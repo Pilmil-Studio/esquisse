@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.engine
 
 import fr.pilmil.esquisse.BuildConfig
+import fr.pilmil.esquisse.prefs.CalibrationMeasure
 
 /**
  * Enveloppe JNI du moteur C++ Esquisse.
@@ -509,6 +510,9 @@ class EsquisseEngine(
     override fun setSymmetry(mode: Int, cx: Float, cy: Float, radialCount: Int): Int =
         callInt { nativeSetSymmetry(it, mode, cx, cy, radialCount) }
 
+    /** Variation des branches reflétées (0 = copies exactes). */
+    fun setSymmetryOrganic(amount: Float): Int = callInt { nativeSetSymmetryOrganic(it, amount) }
+
     override fun setInputOptions(stringPullDp: Float, quickShape: Boolean): Int =
         callInt { nativeSetInputOptions(it, stringPullDp, if (quickShape) 1 else 0) }
 
@@ -521,6 +525,10 @@ class EsquisseEngine(
 
     /** Lissage des tremblements : un seul curseur [0, 1] (filtre, suppression des tremblements, corde tirée). */
     fun setStabilization(amount: Float): Int = callInt { nativeSetStabilization(it, amount) }
+
+    /** Plage de vitesse (dp/ms) de la pression simulée au doigt ; (0, 0) = valeurs par défaut. */
+    fun setSimSpeed(minDpPerMs: Float, rangeDpPerMs: Float): Int =
+        callInt { nativeSetSimSpeed(it, minDpPerMs, rangeDpPerMs) }
 
     /**
      * Budgets du travail de fond (évolution 17, phase 1). À appeler avant [glInit] : ES_ERR_STATE sinon.
@@ -579,6 +587,9 @@ class EsquisseEngine(
     fun readCompositePatch(x: Int, y: Int, w: Int, h: Int, out: ByteArray): Int =
         callInt { nativeReadCompositePatch(it, x, y, w, h, out) }
 
+    /** Débordement des prochains remplissages sous le bord du trait (0 = aucun). */
+    fun setFillUnder(px: Int): Int = callInt { nativeSetFillUnder(it, px) }
+
     override fun fill(cx: Float, cy: Float, argb: Int, tolerance: Float, gapPx: Int, referenceAll: Boolean): Int =
         callInt { nativeFill(it, cx, cy, argb, tolerance, gapPx, if (referenceAll) 1 else 0) }
 
@@ -605,6 +616,9 @@ class EsquisseEngine(
 
     override fun selectionFeather(radiusPx: Float): Int =
         callInt { nativeSelectionFeather(it, radiusPx) }
+
+    /** Voile hors sélection dessiné par le moteur (contour progressif et maillage compris) ; 0 = sans voile. */
+    fun selectionSetVeil(alpha: Float): Int = callInt { nativeSelectionSetVeil(it, alpha) }
 
     override fun selectionAll(): Int = callInt { nativeSelectionAll(it) }
     override fun selectionInvert(): Int = callInt { nativeSelectionInvert(it) }
@@ -665,9 +679,27 @@ class EsquisseEngine(
         private set
     private var selectedLayer = -1
 
-    /** [mode] : code d'un [LiquifyMode]. */
-    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int): Int =
-        callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, nPoints) }
+    /** [mode] : code d'un [LiquifyMode] ; [pressure] : une valeur par point, `null` = 1 partout. */
+    fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ): Int = callInt { nativeLiquifyStroke(it, mode, radiusPx, strength, xy, pressure, nPoints) }
+
+    /** Aperçu du geste en cours, sans écriture ni historique ; [xy] tient tout le geste depuis son début. */
+    fun liquifyPreview(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray?,
+    ): Int = callInt { nativeLiquifyPreview(it, mode, radiusPx, strength, xy, pressure, nPoints) }
+
+    fun liquifyPreviewCancel(): Int = callInt { nativeLiquifyPreviewCancel(it) }
 
     fun transformCommit(): Int = callInt { nativeTransformCommit(it) }
     fun transformCancel(): Int = callInt { nativeTransformCancel(it) }
@@ -768,6 +800,14 @@ class EsquisseEngine(
     fun vectorLayerRasterize(layerId: Int): Int =
         callInt { nativeVectorLayerRasterize(it, layerId) }
 
+    fun vectorEraserSkipped(): Int = callInt { nativeVectorEraserSkipped(it) }
+
+    fun vectorEraseIntersection(layerId: Int, cx: Float, cy: Float, tolerancePx: Float): Int =
+        callInt { nativeVectorEraseIntersection(it, layerId, cx, cy, tolerancePx) }
+
+    fun shadingPass(sourceId: Int, lightX: Float, lightY: Float, distancePx: Int, argb: Int): Int =
+        callInt { nativeShadingPass(it, sourceId, lightX, lightY, distancePx, argb) }
+
     private fun vectorHeaderInts(p: VectorPathData): IntArray = intArrayOf(
         p.id, p.strokeArgb, p.fillArgb, p.cap, p.join, if (p.closed) 1 else 0, if (p.variableWidth) 1 else 0,
     )
@@ -797,6 +837,13 @@ class EsquisseEngine(
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, 0, -1) }
         return if (rc == EsquisseConstants.ES_OK) dims[0] to dims[1] else null
     }
+
+    /**
+     * Une tranche de la miniature en direct : 1 à poursuivre, ES_OK quand [out] (maxSide² × 4) est écrit et
+     * [lastWidth] / [lastHeight] à jour, négatif si le moteur ne peut pas sans attendre.
+     */
+    fun thumbnailStep(maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray): Int =
+        callInt { nativeThumbnailStep(it, maxSide, restart, budgetUs, out, dims) }
 
     fun renderAnimationFrame(frameId: Int, bgLayerId: Int, maxSide: Int, out: ByteArray): Pair<Int, Int>? {
         val rc = callInt { nativeRenderThumbnail(it, maxSide, out, dims, frameId, bgLayerId) }
@@ -970,13 +1017,13 @@ class EsquisseEngine(
 
     /** Texte d'un calque texte ; `null` si [id] n'en est pas un. */
     fun textLayerGet(id: Int): TextLayerInfo? {
-        val f = FloatArray(4)
+        val f = FloatArray(5)
         val n = IntArray(2)
         val font = ByteArray(EngineExtras.TEXT_FONT_ID_BYTES)
         val text = ByteArray(EngineExtras.TEXT_UTF8_BYTES)
         val rc = callInt { nativeTextLayerGet(it, id, f, n, font, text) }
         if (rc != EsquisseConstants.ES_OK) return null
-        return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text))
+        return TextLayerInfo(f[0], f[1], f[2], f[3], n[0], n[1], cString(font), cString(text), f[4])
     }
 
     // ---- Authenticité hors ligne (Lot P2A) ----
@@ -1135,7 +1182,7 @@ class EsquisseEngine(
         )
     }
 
-    private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg)
+    private fun textFloats(i: TextLayerInfo) = floatArrayOf(i.x, i.y, i.fontPx, i.angleDeg, i.letterSpacing)
     private fun textInts(i: TextLayerInfo) = intArrayOf(i.argb, i.align)
 
     private fun cString(bytes: ByteArray): String {
@@ -1174,6 +1221,32 @@ class EsquisseEngine(
     /** Enregistre une pointe bitmap (alpha 8 bits, [w] x [h]) sous [tipId] pour cette session. */
     fun brushTipRegister(tipId: Int, alpha: ByteArray, w: Int, h: Int): Int =
         callInt { nativeBrushTipRegister(it, tipId, alpha, w, h) }
+
+    /**
+     * Rend un aperçu de trait suréchantillonné (2×) en RGBA prémultiplié via le moteur CPU **avec** accès aux
+     * pointes bitmap enregistrées sur cette session. Doit être appelé sur le thread du moteur.
+     */
+    fun renderBrushPreview(
+        brush: Int,
+        baseRadius: Float,
+        colorArgb: Int,
+        opacity: Float,
+        overrides: BrushOverrides?,
+        dynamics: BrushDynamics?,
+        outW: Int,
+        outH: Int,
+        outRgba: ByteArray,
+    ): Int = callInt { h ->
+        val of = overrides?.let {
+            floatArrayOf(it.grainStrength, it.hardness, it.speedSensitivity, it.scatter, it.tiltResponse, it.fixedAspect)
+        }
+        val oi = overrides?.let { intArrayOf(it.startStyle, it.endStyle, it.tipShape) }
+        nativeRenderBrushPreview(
+            h, brush, baseRadius, colorArgb, opacity,
+            of, oi, dynamics?.floats(), dynamics?.ints(),
+            outW, outH, outRgba,
+        )
+    }
 
     fun setPerspectiveGuides(vpCount: Int, vpXy: FloatArray, snap: Boolean): Int =
         callInt { nativeSetPerspectiveGuides(it, vpCount, vpXy, if (snap) 1 else 0) }
@@ -1222,6 +1295,12 @@ class EsquisseEngine(
         assertGlThread()
         val h = handle
         if (h != 0L) nativeTimelapseClose(h)
+    }
+
+    /** Expérimentations A/B (variante « mesure »), voir es_set_experiments. */
+    fun setExperiments(flags: Int): Int {
+        assertGlThread()
+        return callInt { nativeSetExperiments(it, flags) }
     }
 
     /** Travail de fond par tranches : 1 s'il en reste, 0 sinon. */
@@ -1381,9 +1460,12 @@ class EsquisseEngine(
     ): Int
 
     private external fun nativeSetSymmetry(handle: Long, mode: Int, cx: Float, cy: Float, count: Int): Int
+    private external fun nativeSetSymmetryOrganic(handle: Long, amount: Float): Int
+    private external fun nativeSetFillUnder(handle: Long, px: Int): Int
     private external fun nativeSetInputOptions(handle: Long, pullDp: Float, quickShape: Int): Int
     private external fun nativeSetShading(handle: Long, on: Int, tiltRad: Float): Int
     private external fun nativeSetStabilization(handle: Long, amount: Float): Int
+    private external fun nativeSetSimSpeed(handle: Long, minDpPerMs: Float, rangeDpPerMs: Float): Int
     private external fun nativeSetPerfProfile(
         handle: Long, pboRing: Int, readbackPerFrame: Int, readbackHighWater: Int, undoRamBytes: Int,
         workerBuffers: Int, gpuUndoTiles: Int,
@@ -1472,6 +1554,11 @@ class EsquisseEngine(
         dy: Float,
     ): Int
     private external fun nativeVectorLayerRasterize(handle: Long, layerId: Int): Int
+    private external fun nativeVectorEraserSkipped(handle: Long): Int
+    private external fun nativeVectorEraseIntersection(handle: Long, layerId: Int, cx: Float, cy: Float, tol: Float): Int
+    private external fun nativeShadingPass(
+        handle: Long, sourceId: Int, lightX: Float, lightY: Float, distancePx: Int, argb: Int,
+    ): Int
     private external fun nativeExportJpg(handle: Long, path: String, quality: Int): Int
     private external fun nativeExportBand(
         handle: Long,
@@ -1484,6 +1571,9 @@ class EsquisseEngine(
 
     private external fun nativeRenderThumbnail(
         handle: Long, maxSide: Int, out: ByteArray, dims: IntArray, frameId: Int, bgLayerId: Int,
+    ): Int
+    private external fun nativeThumbnailStep(
+        handle: Long, maxSide: Int, restart: Boolean, budgetUs: Int, out: ByteArray, dims: IntArray,
     ): Int
     private external fun nativeHistoryCount(handle: Long): Int
     private external fun nativeHistoryFork(handle: Long, step: Int, destDir: String): Int
@@ -1679,6 +1769,7 @@ class EsquisseEngine(
         mode: Int,
     ): Int
     private external fun nativeSelectionFeather(handle: Long, radiusPx: Float): Int
+    private external fun nativeSelectionSetVeil(handle: Long, alpha: Float): Int
     private external fun nativeSelectionAll(handle: Long): Int
     private external fun nativeSelectionInvert(handle: Long): Int
     private external fun nativeSelectionClear(handle: Long): Int
@@ -1694,8 +1785,19 @@ class EsquisseEngine(
         radiusPx: Float,
         strength: Float,
         xy: FloatArray,
+        pressure: FloatArray?,
         nPoints: Int,
     ): Int
+    private external fun nativeLiquifyPreview(
+        handle: Long,
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        pressure: FloatArray?,
+        nPoints: Int,
+    ): Int
+    private external fun nativeLiquifyPreviewCancel(handle: Long): Int
     private external fun nativeTransformCommit(handle: Long): Int
     private external fun nativeTransformCancel(handle: Long): Int
     private external fun nativeTransformActive(handle: Long): Int
@@ -1704,6 +1806,7 @@ class EsquisseEngine(
     private external fun nativeTimelapseClose(handle: Long)
     private external fun nativeHistoryPreviewEnd(handle: Long)
     private external fun nativeIdle(handle: Long, budgetUs: Int): Int
+    private external fun nativeSetExperiments(handle: Long, flags: Int): Int
     private external fun nativeProvenanceSetStrokeInputMeta(
         handle: Long,
         inputSourceFlags: Int,
@@ -1773,6 +1876,32 @@ class EsquisseEngine(
         private const val VECTOR_HEADER_FLOAT_COUNT = 2
         private const val VECTOR_NODE_FLOAT_STRIDE = 7
 
+        /**
+         * Calibration sur deux gestes d'un contact, sans moteur ni document. Renvoie les réglages à appliquer et le
+         * tremblement mesuré sans lissage (dp, < 0 : non mesuré).
+         */
+        fun calibrate(steady: RawSampleBuffer, varied: RawSampleBuffer, dpPerPx: Float): Pair<CalibrationMeasure, Float> {
+            System.loadLibrary("esquisse")
+            val v = FloatArray(10)
+            val rc = nativeCalibrate(
+                steady.floats, steady.timestamps, steady.count,
+                varied.floats, varied.timestamps, varied.count, dpPerPx, v,
+            )
+            if (rc != EsquisseConstants.ES_OK) return CalibrationMeasure() to -1f
+            val measure = CalibrationMeasure(
+                stabilizationPct = if (v[0] > 0f) v[1].toInt() else null,
+                pressureBounds = if (v[4] > 0f) v[5] to v[6] else null,
+                simSpeed = if (v[7] > 0f) v[8] to v[9] else null,
+            )
+            return measure to v[2]
+        }
+
+        @JvmStatic
+        private external fun nativeCalibrate(
+            steadyFloats: FloatArray, steadyTimes: DoubleArray, steadyCount: Int,
+            variedFloats: FloatArray, variedTimes: DoubleArray, variedCount: Int, dpPerPx: Float, out: FloatArray,
+        ): Int
+
         const val PROVENANCE_LEGACY_UNCHAINED = 0
         const val PROVENANCE_CHAINED = 1
         const val PROVENANCE_SESSION_OPEN = 1
@@ -1798,6 +1927,55 @@ class EsquisseEngine(
         const val RECEIPT_STATUS_UNSUPPORTED_ALGORITHM = 4
         const val RECEIPT_STATUS_DIGEST_MISMATCH = 5
         const val RECEIPT_STATUS_REFUSED = 6
+
+        /**
+         * Rend un aperçu de trait suréchantillonné (2×) hors du thread GL, sans verrou ni instance ouverte
+         * (n'affecte jamais la latence du tracé). Ne lit pas les pointes bitmap de session.
+         */
+        fun renderBrushPreviewStateless(
+            brush: Int,
+            baseRadius: Float,
+            colorArgb: Int,
+            opacity: Float,
+            overrides: BrushOverrides?,
+            dynamics: BrushDynamics?,
+            outW: Int,
+            outH: Int,
+            outRgba: ByteArray,
+        ): Int {
+            val of = overrides?.let {
+                floatArrayOf(
+                    it.grainStrength,
+                    it.hardness,
+                    it.speedSensitivity,
+                    it.scatter,
+                    it.tiltResponse,
+                    it.fixedAspect,
+                )
+            }
+            val oi = overrides?.let { intArrayOf(it.startStyle, it.endStyle, it.tipShape) }
+            return nativeRenderBrushPreview(
+                0L, brush, baseRadius, colorArgb, opacity,
+                of, oi, dynamics?.floats(), dynamics?.ints(),
+                outW, outH, outRgba,
+            )
+        }
+
+        @JvmStatic
+        private external fun nativeRenderBrushPreview(
+            handle: Long,
+            brush: Int,
+            baseRadius: Float,
+            colorArgb: Int,
+            opacity: Float,
+            overrideFloats: FloatArray?,
+            overrideInts: IntArray?,
+            dynFloats: FloatArray?,
+            dynInts: IntArray?,
+            outW: Int,
+            outH: Int,
+            outRgba: ByteArray,
+        ): Int
 
         init {
             System.loadLibrary("esquisse")

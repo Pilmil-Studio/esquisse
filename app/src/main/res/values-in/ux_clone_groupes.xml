@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">Sumber klon</string>
+    <string name="fb_group_locked">Grup dikunci</string>
+    <string name="fb_group_unlocked">Kunci grup dibuka</string>
+    <string name="fb_layer_locked_by_group">Dikunci oleh grupnya.</string>
+</resources>

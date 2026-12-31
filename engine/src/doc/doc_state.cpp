@@ -1,5 +1,7 @@
 #include "doc/doc_state.hpp"
 
+#include "core/RecordCodec.hpp"
+
 #include "doc/crc32.hpp"
 #include "doc/posix_io.hpp"
 #include "esquisse_engine.h"
@@ -60,6 +62,21 @@ bool usesExtendedFields(const DocState& state) noexcept {
     return std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& l) {
         return l.has_adjust || l.has_text;
     });
+}
+
+// Mêmes bornes que le journal (RecordCodec) : NaN est refusé aussi.
+bool validLetterSpacing(float v) noexcept {
+    return v >= kMinLetterSpacing && v <= kMaxLetterSpacing;
+}
+
+bool usesTextSpacing(const DocState& state) noexcept {
+    return std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& l) {
+               return l.has_text && l.text.letter_spacing != 0.0f;
+           }) ||
+           std::any_of(state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& e) {
+               return std::any_of(e.canvas_text_metas.begin(), e.canvas_text_metas.end(),
+                                  [](const auto& meta) { return meta.second.letter_spacing != 0.0f; });
+           });
 }
 
 // La version 6 n'est écrite que si un calque de réglage porte un champ étendu, si l'historique garde une étape de
@@ -202,6 +219,10 @@ std::uint32_t repairLayerTree(std::vector<LayerState>& layers, const std::map<Ti
     return repairs;
 }
 
+static bool versionHasTextSpacing(std::uint8_t version) noexcept {
+    return version == kDocStateVersionWithTextSpacing || version == kDocStateVersionWithTextSpacingAndProps;
+}
+
 std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     std::size_t namesBytes = 0;
     for (const auto& layer : state.layers) {
@@ -216,7 +237,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
+    if (usesTextSpacing(state)) {
+        version = kDocStateVersionWithTextSpacing;
+    } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
             return layer.linked_sheet_layer != 0;
         })) {
         version = kDocStateVersionWithSheetLinks;
@@ -244,6 +267,12 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                anyTileKey(state, isLayerMask8Key) ||
                anyTileKey(state, isLayerMaskKey) || anyTileKey(state, isMaskPropsKey)) {
         version = kDocStateVersionWithGroups;
+    }
+    const auto propsCount = static_cast<std::uint32_t>(std::count_if(
+        state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& e) { return e.has_props; }));
+    if (propsCount != 0) {
+        version = versionHasTextSpacing(version) ? kDocStateVersionWithTextSpacingAndProps
+                                                  : kDocStateVersionWithPropsHistory;
     }
     detail::appendU8(buf, version);
     detail::appendU32Le(buf, state.canvas_width);
@@ -323,6 +352,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                 buf.insert(buf.end(), layer.text.font_id.begin(), layer.text.font_id.end());
                 detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.text.utf8_text.size()));
                 buf.insert(buf.end(), layer.text.utf8_text.begin(), layer.text.utf8_text.end());
+                if (versionHasTextSpacing(version)) {
+                    detail::appendF32Le(buf, layer.text.letter_spacing);
+                }
             }
             if (version >= kDocStateVersionWithVector && layer.has_vector) {
                 vector_io::appendLayerData(buf, layer.vector_data);
@@ -431,6 +463,9 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
                         buf.insert(buf.end(), tm.font_id.begin(), tm.font_id.end());
                         detail::appendU32Le(buf, static_cast<std::uint32_t>(tm.utf8_text.size()));
                         buf.insert(buf.end(), tm.utf8_text.begin(), tm.utf8_text.end());
+                        if (versionHasTextSpacing(version)) {
+                            detail::appendF32Le(buf, tm.letter_spacing);
+                        }
                     }
                 }
             }
@@ -453,6 +488,21 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         if (state.provenance.active) state.provenance.serialize(block);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(block.size()));
         buf.insert(buf.end(), block.begin(), block.end());
+    }
+
+    if (version >= kDocStateVersionWithPropsHistory) {
+        detail::appendU32Le(buf, propsCount);
+        for (std::size_t idx = 0; idx < state.undo_history.size(); ++idx) {
+            const UndoEntryIndex& entry = state.undo_history[idx];
+            if (!entry.has_props) continue;
+            detail::appendU32Le(buf, static_cast<std::uint32_t>(idx));
+            detail::appendU32Le(buf, entry.props.layerId);
+            for (const LayerSettings* s : {&entry.props.before, &entry.props.after}) {
+                detail::appendF32Le(buf, s->opacity);
+                detail::appendU32Le(buf, static_cast<std::uint32_t>(s->blendMode));
+                detail::appendU8(buf, s->flags());
+            }
+        }
     }
 
     const std::uint32_t crc = crc32(buf.data(), buf.size());
@@ -478,7 +528,8 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithSheetLinks)) {
+    if (version < kDocStateVersionV1 ||
+        version > std::min(maxVersion, kDocStateVersionWithTextSpacingAndProps)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -623,6 +674,10 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                 }
                 layer.text.utf8_text.resize(textLen);
                 if (textLen > 0 && !cursor.readBytes(&layer.text.utf8_text[0], textLen)) {
+                    return DocStatus::Corrupted;
+                }
+                if (versionHasTextSpacing(version) &&
+                    (!cursor.readF32Le(layer.text.letter_spacing) || !validLetterSpacing(layer.text.letter_spacing))) {
                     return DocStatus::Corrupted;
                 }
             }
@@ -830,6 +885,10 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
                         if (textLen > 0 && !cursor.readBytes(&tm.utf8_text[0], textLen)) {
                             return DocStatus::Corrupted;
                         }
+                        if (versionHasTextSpacing(version) &&
+                            (!cursor.readF32Le(tm.letter_spacing) || !validLetterSpacing(tm.letter_spacing))) {
+                            return DocStatus::Corrupted;
+                        }
                     }
                 }
             }
@@ -866,6 +925,32 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         if (!cursor.readBytes(block.data(), block.size()) ||
             (!noChain && !parsed.provenance.deserialize(block.data(), block.size()))) {
             return DocStatus::Corrupted;
+        }
+    }
+
+    if (version >= kDocStateVersionWithPropsHistory) {
+        std::uint32_t count = 0;
+        if (!cursor.readU32Le(count) || count > parsed.undo_history.size()) {
+            return DocStatus::Corrupted;
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            std::uint32_t idx = 0;
+            std::uint32_t layerId = 0;
+            if (!cursor.readU32Le(idx) || idx >= parsed.undo_history.size() || !cursor.readU32Le(layerId)) {
+                return DocStatus::Corrupted;
+            }
+            UndoEntryIndex& entry = parsed.undo_history[idx];
+            entry.has_props = true;
+            entry.props.layerId = layerId;
+            for (LayerSettings* s : {&entry.props.before, &entry.props.after}) {
+                std::uint32_t blend = 0;
+                std::uint8_t flags = 0;
+                if (!cursor.readF32Le(s->opacity) || !cursor.readU32Le(blend) || !cursor.readU8(flags)) {
+                    return DocStatus::Corrupted;
+                }
+                s->blendMode = static_cast<std::int32_t>(blend);
+                s->setFlags(flags);
+            }
         }
     }
 

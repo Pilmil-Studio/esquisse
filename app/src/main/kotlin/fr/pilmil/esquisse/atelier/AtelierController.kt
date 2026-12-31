@@ -66,6 +66,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import fr.pilmil.esquisse.ui.VariantPreviewLoader
+import fr.pilmil.esquisse.ui.VariantSideBySideModel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -86,7 +88,11 @@ data class FillSettings(
     val tolerance: Float = 0.15f,
     val gapPx: Int = 0,
     val referenceAll: Boolean = false,
-)
+    /** Le remplissage se glisse sous le bord du trait. */
+    val underLine: Boolean = false,
+) {
+    val underPx: Int get() = if (underLine) 2 else 0
+}
 
 enum class ExportFormat(val ext: String, val mime: String) {
     ORA("ora", "image/openraster"),
@@ -191,6 +197,7 @@ class AtelierController(
 
     /** Réglages, calques de réglage et texte, tampon de clonage, aperçu motif, opérations sur la toile. */
     val studio = StudioOps(this, view, context, feuillet)
+    val aids = StudioAids(this, view, context, feuillet)
 
     private val cancelFlag = AtomicBoolean(false)
     private val refreshQueued = AtomicBoolean(false)
@@ -267,6 +274,7 @@ class AtelierController(
     private fun applyTo(e: EsquisseEngine) {
         val (cx, cy) = display.resolvedCenter(e.canvasWidth, e.canvasHeight)
         e.setSymmetry(display.symmetryMode, cx, cy, display.radialCount)
+        e.setSymmetryOrganic(display.organic)
         e.setPresentOptions(
             paperArgb, paperGrain, display.grayscale, display.gridType, display.gridSpacing,
             DisplayOptions.GRID_COLOR_ARGB,
@@ -494,6 +502,7 @@ class AtelierController(
 
     fun addLayer(folderId: String? = null) {
         val activeId = activeLayerId
+        if (refuseInLockedGroup(activeId)) return
         // Dans un groupe, le moteur enregistre deux étapes (ajout, rangement) : « Annuler » ne suffirait pas.
         val inGroup = nodes.any { it.id == activeId && it.parentId != 0 }
         expandAncestors(activeId)
@@ -512,6 +521,7 @@ class AtelierController(
     /** Ajoute un calque vectoriel (`ES_NODE_VECTOR`) juste au-dessus du calque actif, en une seule étape annulable. */
     fun addVectorLayer(folderId: String? = null) {
         val activeId = activeLayerId
+        if (refuseInLockedGroup(activeId)) return
         expandAncestors(activeId)
         layerOp(success = R.string.ux_vector_fb_added, undoable = true) { e ->
             applyLimits(e)
@@ -530,6 +540,7 @@ class AtelierController(
 
     /** Convertit un calque vectoriel en calque pixel standard (annulable). */
     fun rasterizeVectorLayer(id: Int) {
+        if (refuseLocked(id)) return
         if (vectorEdit.layerId == id) exitVectorEdit()
         layerOp(success = R.string.ux_vector_fb_rasterized, undoable = true) { e ->
             e.vectorLayerRasterize(id)
@@ -571,7 +582,7 @@ class AtelierController(
     /** Enregistre une modification du chemin sélectionné en une seule étape d'historique. */
     fun commitVectorPathUpdate(updated: fr.pilmil.esquisse.engine.VectorPathData) {
         val st = vectorEdit
-        if (!st.active || st.layerId <= 0 || st.pathIndex < 0) return
+        if (!st.active || st.layerId <= 0 || st.pathIndex < 0 || refuseLocked(st.layerId)) return
         val lid = st.layerId
         val pIdx = st.pathIndex
         view.runOnEngine(redraw = true) { e ->
@@ -591,9 +602,32 @@ class AtelierController(
         }
     }
 
+    /** Gomme d'intersection au point touché ; la sélection est abandonnée, les indices de chemins changent. */
+    fun eraseVectorIntersection(cx: Float, cy: Float, tolerancePx: Float, onErased: () -> Unit) {
+        val lid = vectorEdit.layerId
+        if (!vectorEdit.active || lid <= 0) return
+        view.runOnEngine(redraw = true) { e ->
+            val rc = e.vectorEraseIntersection(lid, cx, cy, tolerancePx)
+            postMain {
+                if (rc > 0) {
+                    if (vectorEdit.active && vectorEdit.layerId == lid) {
+                        vectorEdit = VectorEditState(active = true, layerId = lid)
+                    }
+                    onErased()
+                    onSuccess(str(R.string.aids_vector_erased), true)
+                } else if (rc == EsquisseConstants.ES_ERR_LIMIT) {
+                    onWarning(str(R.string.aids_vector_too_dense))
+                } else if (rc < 0) {
+                    report(rc)
+                }
+            }
+            if (rc > 0) refreshLayers()
+        }
+    }
+
     fun removeSelectedVectorPath() {
         val st = vectorEdit
-        if (!st.active || st.layerId <= 0 || st.pathIndex < 0) return
+        if (!st.active || st.layerId <= 0 || st.pathIndex < 0 || refuseLocked(st.layerId)) return
         val lid = st.layerId
         val pIdx = st.pathIndex
         view.runOnEngine(redraw = true) { e ->
@@ -643,8 +677,148 @@ class AtelierController(
         }
     }
 
+    private val variantPreviewLoader = VariantPreviewLoader<Bitmap>()
+
+    /**
+     * Rend l'aperçu d'une variante sans jamais ouvrir un second moteur sur le feuillet courant :
+     * - feuillet ouvert : export depuis le moteur actif (`callOnEngine` + `exportBand`) ;
+     * - autre feuillet : `HeadlessSheetBands` sérialisé sous `Mutex`.
+     */
+    suspend fun renderVariantPreview(
+        entry: FeuilletEntry,
+        maxSide: Int = VariantSideBySideModel.MAX_PREVIEW_SIDE,
+    ): Bitmap? = variantPreviewLoader.load(
+        entryId = entry.meta.id,
+        currentId = feuillet.meta.id,
+        renderCurrent = {
+            withContext(Dispatchers.Default) {
+                val (outW, outH) = VariantSideBySideModel.previewSize(
+                    view.canvasWidthPx,
+                    view.canvasHeightPx,
+                    maxSide,
+                )
+                if (outW <= 0 || outH <= 0) return@withContext null
+                val scale = outW.toFloat() / view.canvasWidthPx.toFloat()
+                val raw = ByteArray(outW * outH * 4)
+                val rc = callOnEngine { e -> e.exportBand(scale, 0, outH, raw) }
+                if (rc == null || rc < 0) return@withContext null
+                bitmapFromRawRgba(raw, outW, outH)
+            }
+        },
+        renderClosed = {
+            withContext(Dispatchers.IO) {
+                val bands = HeadlessSheetBands(entry)
+                try {
+                    val (outW, outH) = VariantSideBySideModel.previewSize(bands.width, bands.height, maxSide)
+                    if (outW <= 0 || outH <= 0) return@withContext null
+                    val scale = outW.toFloat() / bands.width.toFloat()
+                    val raw = ByteArray(outW * outH * 4)
+                    bands.readBand(scale, 0, outH, raw)
+                    bitmapFromRawRgba(raw, outW, outH)
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                } finally {
+                    bands.close()
+                }
+            }
+        },
+    )
+
+    private fun bitmapFromRawRgba(raw: ByteArray, width: Int, height: Int): Bitmap? = try {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+        }
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    /**
+     * Transfère une copie autonome d'un calque depuis une autre variante vers le feuillet ouvert,
+     * sans checkpoint forcé afin que l'opération reste immédiatement annulable et rétablissable.
+     */
+    fun transferLayerFromVariant(
+        sourceSheet: FeuilletEntry,
+        layer: LinkableLayer,
+        branchName: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (!VariantLayerTransfer.isValidSourceLayer(layer) || sourceSheet.meta.id == feuillet.meta.id) {
+            onDone(false)
+            return
+        }
+        val activeId = activeLayerId
+        val targetName = VariantLayerTransfer.formatTransferredLayerName(
+            layer = layer,
+            sourceLabel = branchName,
+            defaultLayerName = context.getString(R.string.layer_default_name, layer.rank),
+        )
+        view.runOnEngine(redraw = true) { e ->
+            applyLimits(e)
+            val index = LayerListModel.insertionAbove(e.nodes(), activeId).rootIndex
+            val newId = e.addSheetLink(sourceSheet.dir.name, layer.id, index)
+            if (newId <= 0) {
+                postMain {
+                    report(newId)
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            val detachRc = e.detachLinkedRaster(newId)
+            if (detachRc != EsquisseConstants.ES_OK) {
+                e.undo()
+                postMain {
+                    onMessage(str(R.string.variants_transfer_failed))
+                    onDone(false)
+                }
+                return@runOnEngine
+            }
+            e.layerSetName(newId, targetName)
+            e.layerSetActive(newId)
+            postMain {
+                activeLayerId = newId
+                view.notifyHistoryExtended()
+                refreshLayers()
+                onSuccess(str(R.string.variants_transfer_done), true)
+                onDone(true)
+            }
+        }
+    }
+
+    /** Audit structurel pré-export PSD/ORA exécuté sur le thread du moteur sans rien écrire. */
+    fun prepareExchangeExportAudit(
+        format: ExportFormat,
+        onReady: (fr.pilmil.esquisse.export.ExchangeExportAuditReport) -> Unit,
+    ) {
+        if (format != ExportFormat.PSD && format != ExportFormat.ORA) {
+            onReady(fr.pilmil.esquisse.export.ExchangeExportAuditReport(format, emptyList()))
+            return
+        }
+        view.runOnEngine { e ->
+            val tree = e.nodes()
+            val adjustIds = mutableSetOf<Int>()
+            val textIds = mutableSetOf<Int>()
+            val linkedIds = mutableSetOf<Int>()
+            for (node in tree) {
+                if (node.isGroup) continue
+                if (e.adjustLayerGet(node.id) != null) adjustIds.add(node.id)
+                else if (e.textLayerGet(node.id) != null) textIds.add(node.id)
+                if (e.sheetLink(node.id) != null) linkedIds.add(node.id)
+            }
+            val report = fr.pilmil.esquisse.export.ExchangeExportAudit.evaluate(
+                format = format,
+                nodes = tree,
+                adjustLayerIds = adjustIds,
+                textLayerIds = textIds,
+                linkedLayerIds = linkedIds,
+            )
+            postMain { onReady(report) }
+        }
+    }
+
     fun removeLayer(id: Int) {
-        if (layers.size <= 1 || layers.none { it.id == id }) return
+        if (layers.size <= 1 || layers.none { it.id == id } || refuseStructure(id)) return
         val activeId = activeLayerId
         layerOp(success = R.string.fb_layer_deleted) { e ->
             val tree = e.nodes()
@@ -708,6 +882,9 @@ class AtelierController(
         }.getOrDefault(EsquisseConstants.ES_ERR_IO)
     }
 
+    /** Surface de dessin, pour le repère de la source du clonage. */
+    internal val cloneView get() = view
+
     val canvasWidthPx: Int get() = view.canvasWidthPx
     val canvasHeightPx: Int get() = view.canvasHeightPx
 
@@ -721,9 +898,16 @@ class AtelierController(
         }
     }
 
-    fun setRasterTransform(id: Int, matrix: FloatArray) = layerOp { it.setRasterAffine(id, matrix) }
+    fun setRasterTransform(id: Int, matrix: FloatArray) {
+        if (!refuseLocked(id)) layerOp { it.setRasterAffine(id, matrix) }
+    }
 
     fun updateLayer(layer: EngineLayer) {
+        val current = LayerListModel.find(nodes, layer.id)
+        val restyled = current != null &&
+            (current.opacity != layer.opacity || current.blendMode != layer.blendMode ||
+                current.alphaLock != layer.alphaLock || current.clip != layer.clip)
+        if (restyled && refuseInLockedGroup(layer.id)) return
         patchNode(layer.id) {
             it.copy(
                 name = layer.name,
@@ -740,10 +924,14 @@ class AtelierController(
     }
 
     /**
-     * Fixe l'opacité d'un calque ou d'un groupe, en une étape d'annulation. Termine l'aperçu de
-     * [previewLayerOpacity] ; une valeur inchangée le retire sans créer d'étape.
+     * Fixe l'opacité d'un calque ou d'un groupe (sans étape d'annulation). Termine l'aperçu de
+     * [previewLayerOpacity] ; une valeur inchangée le retire sans rien écrire.
      */
     fun setLayerOpacity(id: Int, opacity: Float) {
+        if (refuseInLockedGroup(id)) {
+            cancelLayerOpacityPreview()
+            return
+        }
         pendingOpacity.set(null)
         layerOp { e ->
             val node = e.nodes().firstOrNull { it.id == id }
@@ -766,6 +954,7 @@ class AtelierController(
      * demandée est rendue. Le geste se termine par [setLayerOpacity] ou par [cancelLayerOpacityPreview].
      */
     fun previewLayerOpacity(id: Int, opacity: Float) {
+        if (GroupLocks.inLockedGroup(nodes, lockedLayers, id)) return
         pendingOpacity.set(OpacityRequest(id, opacity.coerceIn(0f, 1f)))
         view.runOnEngine(redraw = true) { e ->
             pendingOpacity.getAndSet(null)?.let { e.layerSetOpacityPreview(it.id, it.opacity) }
@@ -789,6 +978,8 @@ class AtelierController(
     fun moveNode(id: Int, spot: NodeSpot) {
         val node = LayerListModel.find(nodes, id) ?: return
         if (LayerListModel.isCurrentSpot(nodes, id, spot)) return
+        // Ni sortir d'un groupe verrouillé, ni y entrer.
+        if (refuseStructure(id) || (spot.parentId != 0 && refuseInLockedGroup(spot.parentId))) return
         if (!LayerListModel.canReparent(nodes, id, spot.parentId, maxGroupDepth)) {
             report(EsquisseConstants.ES_ERR_LIMIT, DeviceLimit.GROUP_DEPTH)
             return
@@ -816,6 +1007,7 @@ class AtelierController(
     /** Groupe vide juste au-dessus du calque actif. */
     fun addGroup() {
         val activeId = activeLayerId
+        if (refuseInLockedGroup(activeId)) return
         val name = newGroupName()
         expandAncestors(activeId)
         layerOp(success = R.string.ux_groupes_fb_created, limit = DeviceLimit.GROUP_DEPTH) { e ->
@@ -829,6 +1021,7 @@ class AtelierController(
 
     /** Range un calque ou un groupe dans un nouveau groupe, à sa place. */
     fun wrapInGroup(id: Int) {
+        if (refuseStructure(id)) return
         val name = newGroupName()
         layerOp(success = R.string.ux_groupes_fb_created, limit = DeviceLimit.GROUP_DEPTH) { e ->
             applyLimits(e)
@@ -839,10 +1032,12 @@ class AtelierController(
     }
 
     fun ungroup(id: Int) {
+        if (refuseStructure(id)) return
         layerOp(success = R.string.ux_groupes_fb_ungrouped) { it.groupUngroup(id) }
     }
 
     fun removeGroup(id: Int) {
+        if (refuseStructure(id)) return
         if (!LayerListModel.canRemoveSubtree(nodes, id)) {
             onWarning(str(R.string.ux_groupes_keep_one_layer))
             return
@@ -861,6 +1056,7 @@ class AtelierController(
 
     /** Remplace le groupe par un calque ; s'il contenait le calque actif, le nouveau calque le devient. */
     fun flattenGroup(id: Int) {
+        if (refuseStructure(id)) return
         val activeInside = activeLayerId in LayerListModel.subtreeIds(nodes, id)
         layerOp(success = R.string.ux_groupes_fb_flattened) { e ->
             applyLimits(e)
@@ -881,6 +1077,9 @@ class AtelierController(
 
     /** Visibilité ou mode d'un groupe ; verrou alpha et écrêtage n'y existent pas. */
     fun updateGroup(group: EngineNode) {
+        val current = LayerListModel.find(nodes, group.id)
+        val restyled = current != null && (current.opacity != group.opacity || current.blendMode != group.blendMode)
+        if (restyled && refuseInLockedGroup(group.id)) return
         patchNode(group.id) { group }
         layerOp { e ->
             e.layerSetProps(group.id, group.opacity, group.blendMode, group.visible, alphaLock = false, clip = false)
@@ -888,6 +1087,7 @@ class AtelierController(
     }
 
     fun duplicateLayer(id: Int) {
+        if (GroupLocks.inherited(nodes, lockedLayers, id) && refuseInLockedGroup(id)) return
         layerOp(success = R.string.fb_layer_duplicated) { e ->
             applyLimits(e)
             val copyId = e.layerDuplicate(id)
@@ -902,10 +1102,8 @@ class AtelierController(
     }
 
     fun setLayerMask(id: Int, fromSelection: Boolean) {
-        if (fromSelection && isLocked(id)) {
-            onWarning(str(R.string.fb_layer_is_locked))
-            return
-        }
+        // Retirer le masque d'un calque verrouillé par son groupe changerait son rendu.
+        if ((fromSelection && refuseLocked(id)) || refuseInLockedGroup(id)) return
         val message = if (fromSelection) R.string.fb_layer_mask_created else R.string.fb_layer_mask_removed
         layerOp(success = message) { it.layerSetMask(id, fromSelection) }
     }
@@ -914,6 +1112,7 @@ class AtelierController(
 
     /** [mode] : `EsquisseConstants.MASK_*`. Un masque existant n'est jamais remplacé ici. */
     fun addMask(id: Int, mode: Int) {
+        if (refuseLocked(id)) return
         val node = LayerListModel.find(nodes, id) ?: return
         if (!MaskModel.canAdd(node)) {
             onWarning(str(R.string.ux_masques_already))
@@ -938,10 +1137,7 @@ class AtelierController(
             onWarning(str(R.string.ux_masques_apply_unavailable_group))
             return
         }
-        if (apply && isLocked(id)) {
-            onWarning(str(R.string.fb_layer_is_locked))
-            return
-        }
+        if ((apply && refuseLocked(id)) || refuseInLockedGroup(id)) return
         if (apply && node.isVector) {
             onWarning(str(R.string.ux_vector_err_pixels))
             return
@@ -955,10 +1151,12 @@ class AtelierController(
     }
 
     fun invertMask(id: Int) {
+        if (refuseLocked(id)) return
         layerOp(success = R.string.ux_masques_fb_inverted) { it.maskInvert(id) }
     }
 
     fun setMaskEnabled(id: Int, enabled: Boolean) {
+        if (refuseLocked(id)) return
         patchNode(id) { it.copy(maskEnabled = enabled) }
         layerOp(success = if (enabled) R.string.ux_masques_fb_enabled else R.string.ux_masques_fb_disabled) {
             it.maskSetEnabled(id, enabled)
@@ -1004,10 +1202,7 @@ class AtelierController(
 
     fun mergeLayerDown(id: Int) {
         val below = LayerListModel.mergeDownTarget(nodes, id)
-        if (isLocked(id) || (below != null && isLocked(below.id))) {
-            onWarning(str(R.string.fb_layer_is_locked))
-            return
-        }
+        if (refuseLocked(id) || (below != null && refuseLocked(below.id))) return
         layerOp(success = R.string.fb_layer_merged, failure = projectedFailure(id, below?.id ?: id)) { e ->
             val target = LayerListModel.mergeDownTarget(e.nodes(), id)
             val rc = e.layerMergeDown(id)
@@ -1021,14 +1216,12 @@ class AtelierController(
     }
 
     fun clearLayer(id: Int) {
-        if (id in lockedLayers) {
-            onWarning(str(R.string.fb_layer_is_locked))
-            return
-        }
+        if (refuseLocked(id)) return
         layerOp(success = R.string.fb_layer_cleared, failure = projectedFailure(id)) { it.layerClear(id) }
     }
 
     fun flipLayer(id: Int, horizontal: Boolean) {
+        if (refuseLocked(id)) return
         layerOp(success = R.string.fb_layer_flipped, failure = projectedFailure(id)) { it.layerFlip(id, horizontal) }
     }
 
@@ -1109,15 +1302,46 @@ class AtelierController(
         }
     }
 
-    val activeLayerLocked: Boolean get() = activeLayerId in lockedLayers
+    /** Le calque actif, ou le masque en cours d'édition, est verrouillé (lui-même ou par un groupe). */
+    val activeLayerLocked: Boolean
+        get() = isLocked(activeLayerId) || (maskEditNodeId != 0 && isLocked(maskEditNodeId))
 
-    fun isLocked(id: Int): Boolean = id in lockedLayers
+    /** Verrou de la cible d'un trait : le masque en édition, sinon le calque actif. */
+    val strokeLocked: Boolean get() = GroupLocks.strokeRefused(nodes, lockedLayers, activeLayerId, maskEditNodeId)
+
+    fun isLocked(id: Int): Boolean = GroupLocks.isLocked(nodes, lockedLayers, id)
+
+    /** Refus d'une modification de [id] verrouillé : avertit et renvoie true. */
+    internal fun refuseLocked(id: Int): Boolean =
+        warnIf(isLocked(id), if (GroupLocks.inherited(nodes, lockedLayers, id)) R.string.fb_layer_locked_by_group else R.string.fb_layer_is_locked)
+
+    /** Refus d'un changement de réglage ou de composition dans un groupe verrouillé. */
+    internal fun refuseInLockedGroup(id: Int): Boolean =
+        warnIf(GroupLocks.inLockedGroup(nodes, lockedLayers, id), R.string.fb_layer_locked_by_group)
+
+    /** Refus de déplacer, supprimer, dissoudre ou aplatir ce qu'un groupe verrouillé protège. */
+    internal fun refuseStructure(id: Int): Boolean =
+        warnIf(GroupLocks.protectsStructure(nodes, lockedLayers, id), R.string.fb_layer_locked_by_group)
+
+    private fun warnIf(refused: Boolean, @androidx.annotation.StringRes message: Int): Boolean {
+        if (refused) onWarning(str(message))
+        return refused
+    }
 
     fun toggleLayerLock(id: Int) {
+        if (GroupLocks.inherited(nodes, lockedLayers, id)) {
+            onWarning(str(R.string.fb_layer_locked_by_group))
+            return
+        }
         val nowLocked = id !in lockedLayers
         lockedLayers = if (nowLocked) lockedLayers + id else lockedLayers - id
         saveLayerFlags()
-        onSuccess(str(if (nowLocked) R.string.fb_layer_locked else R.string.fb_layer_unlocked), false)
+        val group = LayerListModel.find(nodes, id)?.isGroup == true
+        val message = when {
+            nowLocked -> if (group) R.string.fb_group_locked else R.string.fb_layer_locked
+            else -> if (group) R.string.fb_group_unlocked else R.string.fb_layer_unlocked
+        }
+        onSuccess(str(message), false)
     }
 
     fun toggleTimelapseHidden(id: Int) {
@@ -1130,7 +1354,7 @@ class AtelierController(
     /** Refus d'une écriture sur le calque actif verrouillé, lié ou transformé : avertit et renvoie true. */
     fun refuseIfLocked(): Boolean {
         when {
-            activeLayerLocked -> onWarning(str(R.string.fb_layer_is_locked))
+            activeLayerLocked -> refuseLocked(if (maskEditNodeId != 0 && isLocked(maskEditNodeId)) maskEditNodeId else activeLayerId)
             activeLayerProjected -> onWarning(str(R.string.msg_layer_projected))
             else -> return false
         }
@@ -1138,7 +1362,7 @@ class AtelierController(
     }
 
     private fun saveLayerFlags() {
-        val ids = layers.map { it.id }.toSet()
+        val ids = nodes.map { it.id }.toSet()
         val locked = lockedLayers.filter { ids.isEmpty() || it in ids }
         val hidden = timelapseHiddenLayers.filter { ids.isEmpty() || it in ids }
         val dir = feuillet.dir
@@ -1290,7 +1514,7 @@ class AtelierController(
         view.runOnEngine(redraw = true) { engine ->
             val changed = updateFlatSwatchLinks { links ->
                 links.map { link ->
-                    val color = colors[link.swatch] ?: return@map link
+                    val color = colors[link.swatch]?.takeUnless { isLocked(link.layer) } ?: return@map link
                     link.follow(color) { from, to -> engine.recolorFlat(link.layer, link.label, from, to) }
                 }
             }
@@ -1312,6 +1536,7 @@ class AtelierController(
     fun fillAt(cx: Float, cy: Float, argb: Int, settings: FillSettings) {
         if (refuseIfLocked()) return
         view.runOnEngine(redraw = true) { e ->
+            e.setFillUnder(settings.underPx)
             val rc = e.fill(cx, cy, argb or 0xFF000000.toInt(), settings.tolerance, settings.gapPx, settings.referenceAll)
             postMain { report(rc) }
         }
@@ -1397,6 +1622,7 @@ class AtelierController(
 
             override fun fill(): Int = request?.let {
                 val s = it.settings
+                e.setFillUnder(s.underPx)
                 e.fill(it.cx, it.cy, it.argb or 0xFF000000.toInt(), s.tolerance, s.gapPx, s.referenceAll)
             } ?: EsquisseConstants.ES_ERR_STATE
 
@@ -1413,9 +1639,22 @@ class AtelierController(
         layerOp { it.fillPattern(patternId, scale, angleDeg, argb) }
     }
 
-    fun liquifyStroke(mode: Int, radiusPx: Float, strength: Float, xy: FloatArray, nPoints: Int) {
-        if (refuseIfLocked()) return
-        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints)
+    fun liquifyStroke(
+        mode: Int,
+        radiusPx: Float,
+        strength: Float,
+        xy: FloatArray,
+        nPoints: Int,
+        pressure: FloatArray? = null,
+    ) {
+        if (refuseIfLocked()) return studio.cancelLiquifyPreview()
+        studio.liquifyStroke(mode, radiusPx, strength, xy, nPoints, pressure)
+    }
+
+    /** Aperçu du geste en cours ; muet sur un calque verrouillé, le refus est dit au lever. */
+    fun liquifyPreview(mode: Int, radiusPx: Float, strength: Float, gesture: LiquifyGesture, done: () -> Unit) {
+        if (activeLayerLocked || activeLayerProjected) return done()
+        studio.liquifyPreview(mode, radiusPx, strength, gesture.xy(), gesture.count, gesture.pressures(), done)
     }
 
     /** [fontAssetName] : police livrée ou identifiant d'une police importée (voir `FontCatalog`). */
@@ -1431,6 +1670,7 @@ class AtelierController(
         newLayer: Boolean,
     ) {
         val activeId = activeLayerId
+        if (if (newLayer) refuseInLockedGroup(activeId) else refuseLocked(activeId)) return
         studio.withFontBytes(fontAssetName) { ttf ->
             layerOp { e ->
                 if (newLayer) {
@@ -1445,6 +1685,7 @@ class AtelierController(
     // ---- Photo ----
 
     fun importPhoto(uri: Uri, extractLine: Boolean) {
+        if (refuseInLockedGroup(activeLayerId)) return
         busyLabel = str(R.string.busy_import)
         Thread {
             var rc = EsquisseConstants.ES_ERR_IO
@@ -2176,6 +2417,7 @@ class AtelierController(
 
     /** Importe un fichier `.svg` (max 8 Mo) comme nouveau calque vectoriel dans le feuillet ouvert. */
     fun importSvgLayer(uri: Uri, scope: kotlinx.coroutines.CoroutineScope) {
+        if (refuseInLockedGroup(activeLayerId)) return
         busyLabel = str(R.string.busy_import)
         scope.launch(Dispatchers.IO) {
             val tmp = File(exportDir(), "import_layer_${System.nanoTime()}.svg")

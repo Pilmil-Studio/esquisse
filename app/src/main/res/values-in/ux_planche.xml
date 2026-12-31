@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Tambah gambar</string>
+    <string name="planche_board">Tampilkan semua</string>
+    <string name="planche_single">Satu gambar</string>
+    <string name="planche_remove">Hapus gambar ini</string>
+    <string name="planche_image">Gambar %1$d</string>
+    <string name="planche_full">Papan memuat %1$d gambar</string>
+    <string name="planche_contact">Lembar kontak</string>
+    <string name="planche_vignette">Gambar mini keterbacaan</string>
+</resources>

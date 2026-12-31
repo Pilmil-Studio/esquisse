@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hardware_cache">Pamięć historii</string>
+    <string name="hardware_cache_value">%1$d MiB</string>
+
+
+    <string name="settings_section_stylus_palm">Rysik i dłoń</string>
+    <string name="settings_section_gestures_aids">Gesty i pomoce</string>
+    <string name="settings_section_interface_hw">Interfejs i sprzęt</string>
+    <string name="settings_stylus_summary_fmt">%1$s · %2$s</string>
+    <string name="settings_gestures_aids_summary_fmt">%1$s · %2$s · %3$d/%4$d</string>
+    <string name="settings_interface_hw_summary_fmt">%1$s · %2$s</string>
+
+    <string name="brush_section_other_essentials">Więcej pędzli</string>
+    <string name="brush_count_fmt">%1$d</string>
+    <string name="tool_atelier_graphite_6b">Grafit 6B</string>
+    <string name="tool_atelier_technical_pen">Rapidograf</string>
+    <string name="tool_atelier_dry_ink_brush">Suchy pędzel tuszowy</string>
+    <string name="tool_atelier_impasto_gouache">Gwasz impasto</string>
+    <string name="tool_atelier_sponge_texture">Tekstura gąbki</string>
+
+    <string name="color_recent_header">OSTATNIE</string>
+    <string name="color_recent_count_fmt">%1$d/%2$d</string>
+
+    <string name="ux_lasso_erase_tool">Lasso wymazywania</string>
+
+    <string name="variants_side_by_side">Obok siebie</string>
+    <string name="variants_mode_split">Podział</string>
+    <string name="variants_mode_curtain">Kurtyna</string>
+    <string name="variants_transfer_layer">Przenieś</string>
+    <string name="variants_transfer_title">Przenieś warstwę</string>
+    <string name="variants_transfer_empty">Brak warstw pikselowych do przeniesienia.</string>
+    <string name="variants_transfer_done">Warstwa przeniesiona. Można cofnąć.</string>
+    <string name="variants_transfer_failed">Przeniesienie nie powiodło się.</string>
+    <string name="variants_transfer_pick_left">Lewa</string>
+    <string name="variants_transfer_pick_right">Prawa</string>
+    <string name="variants_compare_reset">Resetuj</string>
+    <string name="variants_curtain_minus">-10%</string>
+    <string name="variants_curtain_center">50%</string>
+    <string name="variants_curtain_plus">+10%</string>
+
+    <string name="export_audit_title_psd">Eksport PSD</string>
+    <string name="export_audit_title_ora">Eksport OpenRaster</string>
+    <string name="export_audit_intro">Elementy zmienione lub spłaszczone przed zapisem:</string>
+    <string name="export_audit_badge_flattened">SPŁASZCZ.</string>
+    <string name="export_audit_badge_lost">UTRACONE</string>
+    <string name="export_audit_badge_adapted">ZMIENIONE</string>
+    <string name="export_audit_proceed">Eksportuj</string>
+    <string name="export_audit_vectors">Warstwy wektorowe zrasteryzowane (%1$d)</string>
+    <string name="export_audit_adjustments">Warstwy korekcyjne utracone (%1$d)</string>
+    <string name="export_audit_texts">Warstwy tekstowe zrasteryzowane (%1$d)</string>
+    <string name="export_audit_linked">Warstwy połączone spłaszczone (%1$d)</string>
+    <string name="export_audit_ora_masks">Maski wtopione w kanał alfa (%1$d)</string>
+    <string name="export_audit_ora_group_masks">Maski grup zastosowane do dzieci (%1$d)</string>
+    <string name="export_audit_psd_projected_masks">Maski warstw połączonych wtopione (%1$d)</string>
+    <string name="export_audit_clipping">Maski przycinania wtopione (%1$d)</string>
+    <string name="export_audit_disabled_masks">Wyłączone maski pominięte (%1$d)</string>
+    <string name="export_audit_ora_passthrough">Grupy Przepuszczanie z niższym kryciem (%1$d)</string>
+    <string name="export_audit_blend_add_ora">Tryb Dodawanie (svg:plus) zależy od przeglądarki (%1$d)</string>
+    <string name="export_audit_blend_add_psd">Tryb Dodawanie zmapowany na Rozjaśnianie liniowe (%1$d)</string>
+    <string name="export_audit_blend_fallback">Tryby nienatywne zmapowane na Zwykły (%1$d)</string>
+    <string name="variants_zoom_out">Pomn. −</string>
+    <string name="variants_zoom_in">Powiększ +</string>
+</resources>

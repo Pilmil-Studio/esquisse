@@ -273,6 +273,7 @@ internal object PhoneScreenshotFixtures {
                         onExportCustomBrush = {},
                         onDeleteCustomBrush = {},
                         onImportCustomBrush = {},
+                        onExportBrushPack = {},
                     )
                 }
             }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">顏色隨</string>
+    <string name="brush_colour_per_stroke">每一筆</string>
+    <string name="brush_colour_pressure">壓力</string>
+    <string name="brush_colour_tilt">傾斜</string>
+    <string name="brush_colour_speed">速度</string>
+    <string name="brush_colour_hue">色相偏移</string>
+    <string name="brush_colour_sat">飽和度偏移</string>
+    <string name="brush_colour_light">明度偏移</string>
+    <string name="brush_dual_grain">第二筆尖紋理</string>
+    <string name="brush_dual_grain_scale">紋理大小</string>
+</resources>

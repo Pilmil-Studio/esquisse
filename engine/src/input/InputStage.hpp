@@ -258,7 +258,7 @@ public:
     void setPerspectiveGuides(const PerspectiveGuides& g) noexcept { persp_ = g; }
 
     struct ShapeGuide {
-        int type = 0;        // 0 = off, 1 = règle, 2 = ellipse
+        int type = 0;        // 0 = off, 1 = règle, 2 = ellipse, 3 = règles parallèles, 4 = lignes de vitesse (foyer cx, cy)
         float cx = 0.0f;
         float cy = 0.0f;
         float rx = 200.0f;
@@ -278,6 +278,8 @@ private:
     // Direction du trait observée sur ses premiers pixels : verrouille l'axe le plus proche, ou laisse le trait libre.
     void decideAxis(float cx, float cy) noexcept;
     void alignOriginToGrid() noexcept;
+    // Règles parallèles et lignes de vitesse : droite du trait, fixée à sa pose.
+    void anchorRuled(float startX, float startY) noexcept;
     // Axe verrouillé, puis règle ou ellipse.
     void snapToGuides(float& cx, float& cy) const noexcept;
     // Émet les points retenus pendant l'observation de la direction, ramenés sur l'axe s'il est verrouillé.
@@ -289,6 +291,11 @@ private:
     PerspectiveGuides persp_{};
     ShapeGuide shapeGuide_{};
     GridSnapConfig gridSnap_{};
+    bool ruled_ = false;
+    float ruledX_ = 0.0f;
+    float ruledY_ = 0.0f;
+    float ruledDirX_ = 1.0f;
+    float ruledDirY_ = 0.0f;
     AxisSource axisSource_ = AxisSource::None;
     AxisState axisState_ = AxisState::Free;
     float axisOriginX_ = 0.0f;

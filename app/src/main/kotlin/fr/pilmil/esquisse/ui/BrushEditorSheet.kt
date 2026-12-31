@@ -199,6 +199,25 @@ fun BrushEditorDialog(
                         onSelect = { useEditedAdjustment = true },
                     ) { drawEffectiveBrushPreview(base, currentAdjustment, strokeColor) }
                 }
+                // Aperçu de trait en direct (rendu moteur C++ suréchantillonné avec debounce)
+                Surface(
+                    color = Color(0xFF1E1E22),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp),
+                ) {
+                    BrushStrokePreview(
+                        base = base,
+                        adjustment = currentAdjustment,
+                        color = strokeColor,
+                        debounceMs = 45L,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
 
                 BrushDynamicsSummary(BrushDynamicsProfile.of(currentAdjustment, base))
 
