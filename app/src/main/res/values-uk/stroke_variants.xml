@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Збережена непрозорість</string>
+    <string name="stroke_keep_none">Жодної</string>
+    <string name="stroke_remove">Видалити</string>
+    <string name="stroke_fade">Послабити</string>
+    <string name="stroke_alpha_locked">Альфу цього шару заблоковано: його прозорість змінилася б.</string>
+    <string name="fb_step_faded_fmt">Штрих із кроку %1$d послаблено</string>
+    <string name="variant_name_title">Новий варіант</string>
+    <string name="variant_name_label">Назва</string>
+    <string name="variant_name_create">Створити</string>
+    <string name="variants_compare_explain">Порівняння накладає іншу версію напівпрозоро лише на екрані. Нічого не змінюється.</string>
+    <string name="variants_size_total_fmt">Усі версії: %1$s</string>
+</resources>

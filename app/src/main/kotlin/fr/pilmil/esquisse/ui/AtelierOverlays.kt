@@ -210,13 +210,12 @@ fun PerspectiveOverlay(
     Box(modifier = Modifier.fillMaxSize().onSizeChanged { boxSize = it }) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val rayColors = listOf(Color(0x667EC8E3), Color(0x66A5D6A7), Color(0x66CE93D8))
-            val len = hypot(canvasW.toFloat(), canvasH.toFloat()) * 2f
             for (k in 0 until state.vpCount.coerceAtMost(3)) {
                 val (vx, vy) = state.pointAt(k)
                 val center = toScreen(vx, vy)
                 val col = rayColors[k]
-                for (step in 0 until 16) {
-                    val ang = PI * 2.0 * step / 16.0
+                val len = perspectiveRayLength(vx, vy, canvasW, canvasH)
+                for (ang in perspectiveRayAngles(vx, vy, canvasW, canvasH)) {
                     val end = toScreen(vx + (cos(ang) * len).toFloat(), vy + (sin(ang) * len).toFloat())
                     drawLine(col, center, end, strokeWidth = 1.dp.toPx())
                 }
@@ -250,7 +249,7 @@ fun PerspectiveOverlay(
 }
 
 data class ShapeGuideState(
-    val type: Int = 0, // 0 = off, 1 = règle, 2 = ellipse
+    val type: Int = 0, // 0 = off, 1 = règle, 2 = ellipse, 3 = règles parallèles, 4 = lignes de vitesse
     val cx: Float = 600f,
     val cy: Float = 960f,
     val rx: Float = 260f,
@@ -304,6 +303,13 @@ fun ShapeGuideOverlay(
                 path.close()
                 drawPath(path, Color(0xAA000000), style = Stroke(3.5.dp.toPx()))
                 drawPath(path, EsquisseColors.StudioAccent, style = Stroke(2.dp.toPx()))
+            } else {
+                ruledGuideLines(state, canvasW, canvasH).forEach { (from, to) ->
+                    val a = toScreen(from.x, from.y)
+                    val b = toScreen(to.x, to.y)
+                    drawLine(Color(0x66000000), a, b, strokeWidth = 2.dp.toPx())
+                    drawLine(EsquisseColors.StudioAccent.copy(alpha = 0.7f), a, b, strokeWidth = 1.dp.toPx())
+                }
             }
         }
         if (boxSize == androidx.compose.ui.unit.IntSize.Zero) return@Box
@@ -332,38 +338,45 @@ fun ShapeGuideOverlay(
         val turnState = androidx.compose.runtime.rememberUpdatedState(turnAt)
         val guide = androidx.compose.runtime.rememberUpdatedState(state)
         fun toCanvas(p: Offset) = transformState.value.screenToCanvas(if (mirror) boxSize.width - p.x else p.x, p.y)
-        CanvasHandle(
-            at = anchor,
-            color = EsquisseColors.StudioAccent,
-            description = stringResource(R.string.shape_guide_move_handle),
-            onDrag = { drag ->
-                val from = toCanvas(anchorState.value)
-                val to = toCanvas(anchorState.value + drag)
-                onMoveCenter(guide.value.cx + to.x - from.x, guide.value.cy + to.y - from.y)
-            },
-            extraActions = listOf(
-                HandleAction(stringResource(R.string.shape_guide_center_action)) { onMoveCenter(canvasW / 2f, canvasH / 2f) },
-            ),
-        )
-        CanvasHandle(
-            at = turnAt,
-            color = EsquisseColors.StudioAccent,
-            description = stringResource(R.string.shape_guide_rotate_handle),
-            axes = HandleAxes.NONE,
-            square = true,
-            state = stringResource(R.string.angle_value, GuideGeometry.displayDegrees(state.angleDeg)),
-            onDrag = { drag ->
-                val p = toCanvas(turnState.value + drag)
-                val angle = GuideGeometry.angleTo(guide.value.cx, guide.value.cy, p.x, p.y)
-                if (angle != null) onRotate(GuideGeometry.nearestHalfTurn(angle, guide.value.angleDeg))
-            },
-            extraActions = listOf(
-                HandleAction(stringResource(R.string.shape_guide_turn_plus)) { onRotate(guide.value.angleDeg + 15f) },
-                HandleAction(stringResource(R.string.shape_guide_turn_minus)) { onRotate(guide.value.angleDeg - 15f) },
-                HandleAction(stringResource(R.string.shape_guide_set_horizontal)) { onRotate(0f) },
-                HandleAction(stringResource(R.string.shape_guide_set_vertical)) { onRotate(90f) },
-            ),
-        )
+        // Une parallèle se trace où l’on pose le doigt : rien à déplacer. Un foyer ne pivote pas.
+        if (state.type != 3) {
+            CanvasHandle(
+                at = anchor,
+                color = EsquisseColors.StudioAccent,
+                description = stringResource(
+                    if (state.type == 4) R.string.shape_guide_focus_handle else R.string.shape_guide_move_handle,
+                ),
+                onDrag = { drag ->
+                    val from = toCanvas(anchorState.value)
+                    val to = toCanvas(anchorState.value + drag)
+                    onMoveCenter(guide.value.cx + to.x - from.x, guide.value.cy + to.y - from.y)
+                },
+                extraActions = listOf(
+                    HandleAction(stringResource(R.string.shape_guide_center_action)) { onMoveCenter(canvasW / 2f, canvasH / 2f) },
+                ),
+            )
+        }
+        if (state.type != 4) {
+            CanvasHandle(
+                at = turnAt,
+                color = EsquisseColors.StudioAccent,
+                description = stringResource(R.string.shape_guide_rotate_handle),
+                axes = HandleAxes.NONE,
+                square = true,
+                state = stringResource(R.string.angle_value, GuideGeometry.displayDegrees(state.angleDeg)),
+                onDrag = { drag ->
+                    val p = toCanvas(turnState.value + drag)
+                    val angle = GuideGeometry.angleTo(guide.value.cx, guide.value.cy, p.x, p.y)
+                    if (angle != null) onRotate(GuideGeometry.nearestHalfTurn(angle, guide.value.angleDeg))
+                },
+                extraActions = listOf(
+                    HandleAction(stringResource(R.string.shape_guide_turn_plus)) { onRotate(guide.value.angleDeg + 15f) },
+                    HandleAction(stringResource(R.string.shape_guide_turn_minus)) { onRotate(guide.value.angleDeg - 15f) },
+                    HandleAction(stringResource(R.string.shape_guide_set_horizontal)) { onRotate(0f) },
+                    HandleAction(stringResource(R.string.shape_guide_set_vertical)) { onRotate(90f) },
+                ),
+            )
+        }
     }
 }
 
@@ -372,6 +385,7 @@ fun ShapeGuideOverlay(
 fun HistoryStrip(
     controller: AtelierController,
     onFork: (step: Int) -> Unit,
+    onRestyle: (step: Int, recolor: Boolean) -> Unit = { _, _ -> },
     onExportRange: (startStep: Int, endStep: Int) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -606,6 +620,8 @@ fun HistoryStrip(
                         }
                     }
                     AtelierChip(stringResource(R.string.history_fork), true) { isPlaying = false; onFork(step) }
+                    AtelierChip(stringResource(R.string.restyle_color), false) { isPlaying = false; onRestyle(step, true) }
+                    AtelierChip(stringResource(R.string.restyle_size), false) { isPlaying = false; onRestyle(step, false) }
                     if (controller.activeLayerId > 0) {
                         AtelierChip(stringResource(R.string.history_fork_layer), false) {
                             isPlaying = false

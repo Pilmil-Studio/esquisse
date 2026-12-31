@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Atelier-Spiegel</string>
     <string name="innov_mirror_bw">Wahrnehmungs-S/W</string>
     <string name="innov_mirror_flip">Schnell spiegeln</string>
+    <string name="innov_mirror_negative">Negativ</string>
     <string name="innov_mirror_grid_none">Kein Proportionsraster</string>
     <string name="innov_mirror_grid_thirds">Drittelregel</string>
     <string name="innov_mirror_grid_golden">Goldener Schnitt</string>

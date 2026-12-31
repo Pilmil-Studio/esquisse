@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Papierkorb</string>
+    <string name="ux_corbeille_kind_carnet">Skizzenbuch</string>
+    <string name="ux_corbeille_carnet_message">Das Skizzenbuch „%s“ wird in den Papierkorb verschoben.</string>
+    <string name="ux_corbeille_sheet_message">Das Blatt „%s“ wird in den Papierkorb verschoben.</string>
+    <string name="ux_corbeille_empty_state">Der Papierkorb ist leer.</string>
+    <string name="ux_corbeille_empty_action">Leeren</string>
+    <string name="ux_corbeille_restore">Zurückholen</string>
+    <string name="ux_corbeille_restore_cd">%1$s wiederherstellen</string>
+    <string name="ux_corbeille_delete_cd">%1$s endgültig löschen</string>
+    <string name="ux_corbeille_delete_title">Endgültig löschen?</string>
+    <string name="ux_corbeille_delete_message">„%s“ kann nicht wiederhergestellt werden.</string>
+    <string name="ux_corbeille_empty_title">Papierkorb leeren?</string>
+    <string name="ux_corbeille_empty_message">Der Inhalt kann nicht wiederhergestellt werden.</string>
+</resources>

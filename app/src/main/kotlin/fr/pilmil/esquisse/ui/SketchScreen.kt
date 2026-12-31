@@ -131,6 +131,7 @@ import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.atelier.AnimationController
 import fr.pilmil.esquisse.atelier.ArrivalMessages
 import fr.pilmil.esquisse.atelier.AtelierController
+import fr.pilmil.esquisse.atelier.SheetSession
 import fr.pilmil.esquisse.atelier.DisplayOptions
 import fr.pilmil.esquisse.atelier.FillSettings
 import fr.pilmil.esquisse.atelier.PerspectiveGuideState
@@ -313,7 +314,7 @@ private fun SketchScreenContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val haptic = remember(view) { ViewHapticFeedback(view) }
-    val phone = workspaceFormFactor(LocalConfiguration.current.screenWidthDp) == WorkspaceFormFactor.PHONE
+    val phone = LocalConfiguration.current.run { workspaceFormFactor(screenWidthDp, screenHeightDp) } == WorkspaceFormFactor.PHONE
     // Curseurs du téléphone : repliés tant qu'on ne les demande pas.
     val slidersOpenState = remember { mutableStateOf(false) }
     var slidersOpen by slidersOpenState
@@ -324,19 +325,32 @@ private fun SketchScreenContent(
     val canRedoState = remember(docDir) { mutableStateOf(false) }
     var canRedo by canRedoState
 
-    // Priorité à l'état d'instance, sinon dernier outil persisté (reprise après arrêt forcé).
-    val activeBrushState = rememberSaveable { mutableIntStateOf(preferences.activeBrush) }
+    val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
+    val session = remember(docDir) {
+        AtelierController.restoreSession(
+            sheetDir = feuillet.dir,
+            presetIds = ALL_BRUSHES_INCLUDING_ERASER.map { it.id }.toSet(),
+            customIds = customBrushStore.loadAll().map { it.id }.toSet(),
+            extendedIds = BrushCatalog.ATELIER_EXTENDED_BRUSHES.map { it.id }.toSet(),
+        )
+    }
+
+    // Priorité à l'état d'instance, puis à celui du feuillet, sinon au dernier outil persisté.
+    val activeBrushState = rememberSaveable { mutableIntStateOf(session?.brushId ?: preferences.activeBrush) }
     var activeBrush by activeBrushState
-    val activeCustomBrushIdState = rememberSaveable { mutableStateOf(preferences.activeCustomBrushId) }
+    val activeCustomBrushIdState = rememberSaveable {
+        mutableStateOf(if (session != null) session.customBrushId else preferences.activeCustomBrushId)
+    }
     var activeCustomBrushId by activeCustomBrushIdState
-    val activeExtendedBrushIdState = rememberSaveable { mutableStateOf<String?>(null) }
+    val activeExtendedBrushIdState = rememberSaveable { mutableStateOf(session?.extendedBrushId) }
     var activeExtendedBrushId by activeExtendedBrushIdState
-    var eraserVariantId by rememberSaveable { mutableIntStateOf(preferences.eraserVariantId) }
-    val isEraserSelectedState = rememberSaveable { mutableStateOf(preferences.eraserSelected) }
+    var eraserVariantId by rememberSaveable {
+        mutableIntStateOf(session?.eraserVariantId ?: preferences.eraserVariantId)
+    }
+    val isEraserSelectedState = rememberSaveable { mutableStateOf(session?.eraser ?: preferences.eraserSelected) }
     var isEraserSelected by isEraserSelectedState
     LaunchedEffect(activeBrush, isEraserSelected) { callbacks.onActiveToolChange(activeBrush, isEraserSelected) }
 
-    val customBrushStore = remember(context) { CustomBrushStore(File(context.filesDir, "brushes.json")) }
     val brushTipStore = remember(context) { BrushTipStore(File(context.filesDir, "brush-tips")) }
     val customBrushesState = remember { mutableStateOf(customBrushStore.loadAll()) }
     var customBrushes by customBrushesState
@@ -418,7 +432,7 @@ private fun SketchScreenContent(
 
     val radiusPxState = rememberSaveable {
         mutableFloatStateOf(
-            (brushSizes[currentBrushId]
+            (session?.sizePx ?: brushSizes[currentBrushId]
                 ?: preferences.getBrushSize(currentBrushId, currentDescriptor.defaultSizePx))
                 .coerceIn(currentDescriptor.minSizePx, currentDescriptor.maxSizePx)
         )
@@ -426,7 +440,7 @@ private fun SketchScreenContent(
     var radiusPx by radiusPxState
     val opacityState = rememberSaveable {
         mutableFloatStateOf(
-            (brushOpacities[currentBrushId]
+            (session?.opacity ?: brushOpacities[currentBrushId]
                 ?: preferences.getBrushOpacity(currentBrushId, currentDescriptor.defaultOpacity))
                 .coerceIn(0.1f, 1.0f)
         )
@@ -469,7 +483,7 @@ private fun SketchScreenContent(
     }
 
     val selectedColorState = rememberSaveable {
-        mutableIntStateOf(preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
+        mutableIntStateOf(session?.colorArgb ?: preferences.recentColors.firstOrNull() ?: 0xFF1E1E20.toInt())
     }
     var selectedColor by selectedColorState
     val previousColorState = rememberSaveable { mutableIntStateOf(selectedColor) }
@@ -570,14 +584,39 @@ private fun SketchScreenContent(
             } else {
                 null
             },
-            persisted = libraryRepo.readFeuilletMeta(feuillet.dir).view,
+            persisted = session?.view ?: libraryRepo.readFeuilletMeta(feuillet.dir).view,
         )
     }
     // Écritures sur un scope IO propre : elles doivent survivre à la sortie de l'écran.
     val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     var viewSaveTick by remember(docDir) { mutableIntStateOf(0) }
     val latestView = remember(docDir) { arrayOfNulls<SavedView>(1) }
+    val canvasHolder = remember(docDir) { arrayOfNulls<EsquisseCanvasView>(1) }
+    // Ne lire ici que des états délégués : l'effet de sortie garde la fonction de la première composition.
+    fun saveSession() {
+        val canvas = canvasHolder[0] ?: return
+        AtelierController.saveSession(
+            feuillet.dir,
+            SheetSession(
+                brushId = activeBrush,
+                customBrushId = activeCustomBrushId,
+                extendedBrushId = activeExtendedBrushId,
+                eraser = isEraserSelected,
+                eraserVariantId = eraserVariantId,
+                colorArgb = selectedColorState.intValue,
+                sizePx = radiusPxState.floatValue,
+                opacity = opacityState.floatValue,
+                // Vue jamais affichée : garder le cadrage déjà enregistré.
+                view = if (canvas.width > 0) {
+                    SavedView.of(canvas.currentTransform, rootSize.width, rootSize.height)
+                } else {
+                    session?.view
+                },
+            ),
+        )
+    }
     fun flushView() {
+        saveSession()
         val v = latestView[0] ?: return
         latestView[0] = null
         val dir = feuillet.dir
@@ -647,7 +686,7 @@ private fun SketchScreenContent(
                 sheetReady = true
                 onFirstFrameRendered()
             },
-        )
+        ).also { canvasHolder[0] = it }
     }
 
     canvasView.brushType = if (isEraserSelected && !isFreeSketch) {
@@ -673,6 +712,7 @@ private fun SketchScreenContent(
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
     if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
+    canvasView.gestureProfiles = preferences.gestureProfiles
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -738,7 +778,7 @@ private fun SketchScreenContent(
         ArrivalMessages.take()?.let { feedback.show(it, FeedbackKind.SUCCESS) }
     }
     LaunchedEffect(controller) {
-        snapshotFlow { controller.activeLayerLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
+        snapshotFlow { controller.strokeLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
     }
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
     canvasView.onStrokeRefused = { controller.reportError(EsquisseConstants.ES_ERR_UNSUPPORTED) }
@@ -794,7 +834,7 @@ private fun SketchScreenContent(
     }
     val variantActions = VariantActions(
         onOpen = { e -> variantsOpen = false; controller.openVariant(e, scope) },
-        onNewHere = { variantsOpen = false; controller.createVariant(controller.historyCount, scope) },
+        onNewHere = { variantsOpen = false; controller.variantNameStep = controller.historyCount },
         onRename = { e, name -> controller.renameBranch(e, name, scope) },
         onAdopt = { e -> controller.adoptVariant(e, scope) },
         onDelete = { e -> controller.deleteVariant(e, scope) },
@@ -913,6 +953,7 @@ private fun SketchScreenContent(
         haptic.snap()
         showToast(if (selection.shape == SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
+    selection.onAutoActionCommitted = { haptic.pulseClick() }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
@@ -987,7 +1028,7 @@ private fun SketchScreenContent(
     }
 
 
-    val (exportBrushLauncher, importBrushLauncher) = rememberSketchBrushFiles(
+    val (exportBrushLauncher, importBrushLauncher, exportBrushPack) = rememberSketchBrushFiles(
         context = context,
         scope = scope,
         brushTipStore = brushTipStore,
@@ -1022,38 +1063,29 @@ private fun SketchScreenContent(
     var referenceRevision by referenceRevisionState
     // Référence fermée, encore récupérable quelques secondes (message annulable).
     val referenceRemovedState = remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
-    var referenceRemoved by referenceRemovedState
-    val msgReferenceError = stringResource(R.string.reference_error)
     fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
         val dir = feuillet.dir
-        ioScope.launch { runCatching { libraryRepo.saveFeuilletReference(dir, s) } }
+        fr.pilmil.esquisse.reference.ReferenceFiles.persist { libraryRepo.saveFeuilletReference(dir, s) }
     }
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val dir = feuillet.dir
-            val imported = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.import(context, uri, dir)
-            }
-            if (imported == null) {
-                showToast(msgReferenceError)
-                return@launch
-            }
-            referenceRemoved = null
-            referenceBitmap = null
-            referenceRevision++
-            val base = referenceState ?: fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
+    val pickReferences = rememberReferenceImporter(
+        feuilletDir = feuillet.dir,
+        state = referenceStateState,
+        bitmap = referenceBitmapState,
+        revision = referenceRevisionState,
+        removed = referenceRemovedState,
+        newState = {
+            fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
                 rightHanded = preferences.handedness == Handedness.RIGHT_HANDED,
                 screenW = rootSize.width.toFloat(),
                 screenH = rootSize.height.toFloat(),
                 marginPx = 16f * context.resources.displayMetrics.density,
                 topPx = 96f * context.resources.displayMetrics.density,
             )
-            val next = base.copy(minimized = false, zoom = 1f, panX = 0f, panY = 0f).sanitized()
-            referenceState = next
-            persistReference(next)
-        }
-    }
+        },
+        persist = { persistReference(it) },
+        onMessage = { showToast(it) },
+        onReuse = innovations::imageReplaced,
+    )
 
     val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {
         activePopover = ActivePopover.NONE
@@ -1069,7 +1101,7 @@ private fun SketchScreenContent(
         animController = animController,
         showToast = { showToast(it) },
         msgViewReset = msgViewReset,
-        openReference = { referencePicker.launch(arrayOf("image/*")) },
+        openReference = pickReferences,
         activePopoverState = activePopoverState,
         fillActiveState = fillActiveState,
         historyOpenState = historyOpenState,
@@ -1086,26 +1118,22 @@ private fun SketchScreenContent(
     val referencePreviewSide = referenceState?.takeUnless { it.minimized }?.let {
         fr.pilmil.esquisse.reference.ReferenceGeometry.previewSide(rootSize.width * it.widthFrac, it.zoom)
     }
-    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision) {
-        if (isStarted && referencePreviewSide != null) {
+    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision, referenceState?.activeFile) {
+        val name = referenceState?.activeFile
+        if (isStarted && referencePreviewSide != null && name != null) {
             val dir = feuillet.dir
             referenceBitmap = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide)
+                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide, name)
             }
-            if (referenceBitmap == null) referenceState = null
+            // Fichier disparu ou illisible : l'image sort de la planche, la fenêtre se ferme s'il n'en reste pas.
+            if (referenceBitmap == null) {
+                referenceState = referenceState?.let { fr.pilmil.esquisse.reference.ReferenceBoard.removeActive(it) }
+            }
         } else {
             referenceBitmap = null
         }
     }
-    // Fermeture annulable : le fichier n'est effacé qu'après le délai du message.
-    LaunchedEffect(referenceRemoved) {
-        if (referenceRemoved != null) {
-            delay(REFERENCE_UNDO_MS)
-            val dir = feuillet.dir
-            withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.delete(dir) }
-            referenceRemoved = null
-        }
-    }
+    ReferenceCleanupEffects(feuillet.dir, referenceRemovedState, REFERENCE_UNDO_MS)
 
     SketchSessionEffects(
         lifecycleOwner = lifecycleOwner,
@@ -1492,6 +1520,13 @@ private fun SketchScreenContent(
                 workspaceMode = WorkspaceMode.ATELIER
                 selection.enterLasso(SelectionAutoAction.FILL)
             }
+            QuickMenuAction.LASSO_ERASE -> {
+                activePopover = ActivePopover.NONE
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.ERASE)
+            }
         }
     }
     canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
@@ -1531,6 +1566,14 @@ private fun SketchScreenContent(
                     selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.FILL,
                 ) {
                     closeTools { runQuickAction(QuickMenuAction.LASSO_FILL) }
+                },
+                ToolEntry(
+                    WorkspaceTool.LASSO_ERASE,
+                    Icons.Default.AutoFixNormal,
+                    R.string.ux_lasso_erase_tool,
+                    selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.ERASE,
+                ) {
+                    closeTools { runQuickAction(QuickMenuAction.LASSO_ERASE) }
                 },
                 ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
@@ -1734,7 +1777,8 @@ private fun SketchScreenContent(
             ActivePopover.BRUSHES -> {
                 Column {
                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    BrushPopover(
+                    ProvideBrushPreviewRenderer {
+                        BrushPopover(
                         selectedBrushId = activeBrush,
                         selectedCustomBrushId = activeCustomBrushId,
                         isEraserActive = isEraserSelected,
@@ -1816,6 +1860,7 @@ private fun SketchScreenContent(
                         onImportCustomBrush = {
                             importBrushLauncher.launch(arrayOf("*/*"))
                         },
+                        onExportBrushPack = exportBrushPack,
                         isAtelierMode = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspaceMode),
                         deviceClass = deviceClass ?: DeviceClass.MODEST,
                         selectedExtendedBrushId = activeExtendedBrushId,
@@ -1837,6 +1882,7 @@ private fun SketchScreenContent(
                             haptic.pulseClick()
                         },
                     )
+                    }
                 }
             }
             ActivePopover.ERASER -> {
@@ -2281,6 +2327,7 @@ private fun SketchScreenContent(
                 selection.enterLasso(SelectionAutoAction.SELECT)
             }
             ShortcutAction.TOOL_LASSO_FILL -> runQuickAction(QuickMenuAction.LASSO_FILL)
+            ShortcutAction.TOOL_LASSO_ERASE -> runQuickAction(QuickMenuAction.LASSO_ERASE)
             ShortcutAction.TOOL_TEXT -> atelierActions.onOpenTextTool()
             ShortcutAction.BRUSH_SMALLER -> {
                 radiusPx = KeyboardShortcuts.stepBrushSize(
@@ -2381,6 +2428,55 @@ private fun SketchScreenContent(
                 liquifySettingsState = liquifySettingsState,
                 phoneBarInset = phoneBarInset,
             )
+            val comicBoard = controller.comicBoard
+            if (comicBoard.enabled) {
+                val dpi = fr.pilmil.esquisse.atelier.ComicBoardConfig.dpiFor(
+                    controller.physicalPaper,
+                    controller.canvasWidthPx,
+                )
+                val panels = comicBoard.panels(controller.canvasWidthPx, controller.canvasHeightPx, dpi)
+                val bleedPx = comicBoard.bleedPx(dpi)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val transform = currentViewTransform
+                    val mirror = currentDisplayMirror.value
+                    val accent = EsquisseColors.StudioAccent
+
+                    fun toScreen(x: Float, y: Float): Offset {
+                        val point = transform.canvasToScreen(x, y)
+                        return Offset(if (mirror) size.width - point.x else point.x, point.y)
+                    }
+
+                    fun drawGuide(left: Float, top: Float, right: Float, bottom: Float, alpha: Float) {
+                        val corners = listOf(
+                            toScreen(left, top),
+                            toScreen(right, top),
+                            toScreen(right, bottom),
+                            toScreen(left, bottom),
+                        )
+                        corners.forEachIndexed { index, corner ->
+                            drawLine(
+                                color = accent.copy(alpha = alpha),
+                                start = corner,
+                                end = corners[(index + 1) % corners.size],
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
+                    }
+
+                    if (bleedPx > 0f) {
+                        drawGuide(
+                            bleedPx,
+                            bleedPx,
+                            controller.canvasWidthPx - bleedPx,
+                            controller.canvasHeightPx - bleedPx,
+                            alpha = 0.55f,
+                        )
+                    }
+                    panels.forEach { panel ->
+                        drawGuide(panel.leftPx, panel.topPx, panel.rightPx, panel.bottomPx, alpha = 0.9f)
+                    }
+                }
+            }
             SketchGradientOverlay(
                 gradientTypeState = gradientTypeState,
                 gradientUseSecondColor = gradientUseSecondColor,
@@ -2454,6 +2550,7 @@ private fun SketchScreenContent(
             isEraserSelectedState = isEraserSelectedState,
             callbacks = callbacks,
             haptic = haptic,
+            onAddImages = pickReferences,
         )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)
@@ -2579,23 +2676,25 @@ private fun SketchScreenContent(
                         PopoverContent(popover)
                     }
 
-                    SketchBrushEditor(
-                        brushEditorTargetState = brushEditorTargetState,
-                        activeBrushState = activeBrushState,
-                        activeCustomBrushIdState = activeCustomBrushIdState,
-                        activeExtendedBrushIdState = activeExtendedBrushIdState,
-                        isEraserSelectedState = isEraserSelectedState,
-                        activePopoverState = activePopoverState,
-                        radiusPxState = radiusPxState,
-                        opacityState = opacityState,
-                        selectedColorState = selectedColorState,
-                        customBrushesState = customBrushesState,
-                        localBrushAdjustments = localBrushAdjustments,
-                        customBrushStore = customBrushStore,
-                        msgLimitReached = msgLimitReached,
-                        showToast = { showToast(it) },
-                        callbacks = callbacks,
-                    )
+                    ProvideBrushPreviewRenderer {
+                        SketchBrushEditor(
+                            brushEditorTargetState = brushEditorTargetState,
+                            activeBrushState = activeBrushState,
+                            activeCustomBrushIdState = activeCustomBrushIdState,
+                            activeExtendedBrushIdState = activeExtendedBrushIdState,
+                            isEraserSelectedState = isEraserSelectedState,
+                            activePopoverState = activePopoverState,
+                            radiusPxState = radiusPxState,
+                            opacityState = opacityState,
+                            selectedColorState = selectedColorState,
+                            customBrushesState = customBrushesState,
+                            localBrushAdjustments = localBrushAdjustments,
+                            customBrushStore = customBrushStore,
+                            msgLimitReached = msgLimitReached,
+                            showToast = { showToast(it) },
+                            callbacks = callbacks,
+                        )
+                    }
 
                     SketchSandboxPills(
                         onboardingState = onboardingState,
@@ -2697,9 +2796,9 @@ private fun SketchScreenContent(
                 controller = controller,
                 target = target,
                 onClose = { strokeTarget = null },
-                onConfirm = {
+                onConfirm = { keep ->
                     strokeTarget = null
-                    controller.removeStroke(target.x, target.y, target.tolerance, target.step, target.layerId) {}
+                    controller.removeStroke(target, keep)
                 },
             )
         }
@@ -2795,6 +2894,7 @@ private fun SketchScreenContent(
 
         if (!isFreeSketch) {
             InnovationsOverlays(
+                onToggleNegative = { updateDisplay(controller.display.toggleNegative()) },
                 state = innovations,
                 display = display,
                 topPadding = statusTop,
@@ -2806,7 +2906,23 @@ private fun SketchScreenContent(
                     isEraserSelected = false
                     callbacks.onCommitColor(argb)
                 },
-                onPickStudyImages = { referencePicker.launch(arrayOf("image/*")) },
+                onPickStudyImages = pickReferences,
+                live = InnovationsLive(
+                    canvasView = canvasView,
+                    drawing = strokeDrawing,
+                    revision = { historyTick },
+                    fade = { chromeFade.alpha.value },
+                    feuilletDir = feuillet.dir,
+                    images = referenceState?.images.orEmpty(),
+                    showReference = { index ->
+                        referenceState?.let {
+                            val next = fr.pilmil.esquisse.reference.ReferenceBoard.select(it, index)
+                            applyReference(
+                                next, referenceStateState, referenceBitmapState, referenceRevisionState,
+                            ) { s -> persistReference(s) }
+                        }
+                    },
+                ),
             )
         }
 
@@ -3100,52 +3216,6 @@ internal const val TIP_HISTORY = "history_intro"
 internal const val TIP_VARIANT = "variant_arrival"
 internal const val TIP_SLIDER_DOCK = "slider_dock"
 private const val TRACE_MAX_SIDE = 1280
-
-@Composable
-private fun StrokeRemovalDialog(
-    controller: AtelierController,
-    target: StrokeRemovalTarget,
-    onClose: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    // Avant et après le trait : on voit ce que le retrait enlève. Deux tailles distinctes pour deux demandes simultanées.
-    var before by remember(target) { mutableStateOf<Bitmap?>(null) }
-    var after by remember(target) { mutableStateOf<Bitmap?>(null) }
-    DisposableEffect(target) {
-        var open = true
-        controller.requestPreview(target.step - 1, PREVIEW_BEFORE_SIDE) { if (open) before = it }
-        controller.requestPreview(target.step, PREVIEW_AFTER_SIDE) { if (open) after = it }
-        onDispose {
-            open = false
-            controller.endPreview()
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.stroke_picker_confirm, target.step)) },
-        text = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(before to R.string.stroke_picker_before, after to R.string.stroke_picker_after).forEach { (bitmap, label) ->
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        bitmap?.let { Image(it.asImageBitmap(), stringResource(label), modifier = Modifier.fillMaxWidth()) }
-                        Text(stringResource(label))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.history_selective_undo)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
-}
-
-private const val PREVIEW_BEFORE_SIDE = 223
-private const val PREVIEW_AFTER_SIDE = 224
-
-internal data class StrokeRemovalTarget(val x: Float, val y: Float, val tolerance: Float, val step: Int, val layerId: Int)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

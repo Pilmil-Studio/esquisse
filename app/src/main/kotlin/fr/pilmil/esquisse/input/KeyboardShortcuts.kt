@@ -14,6 +14,7 @@ enum class ShortcutAction {
     TOOL_FILL,
     TOOL_LASSO,
     TOOL_LASSO_FILL,
+    TOOL_LASSO_ERASE,
     TOOL_TEXT,
     BRUSH_SMALLER,
     BRUSH_LARGER,
@@ -42,7 +43,13 @@ object KeyboardShortcuts {
         isAlt: Boolean,
         isRepeat: Boolean = false,
     ): ShortcutAction? {
-        if (isAlt) return null
+        if (isAlt) {
+            return if (keyCode == KeyEvent.KEYCODE_L && isShift && !isCtrlOrMeta && !isRepeat) {
+                ShortcutAction.TOOL_LASSO_ERASE
+            } else {
+                null
+            }
+        }
         val repeatable = (isCtrlOrMeta && keyCode != KeyEvent.KEYCODE_N) ||
             keyCode == KeyEvent.KEYCODE_LEFT_BRACKET ||
             keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET ||

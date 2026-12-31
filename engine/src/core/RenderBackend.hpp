@@ -53,6 +53,7 @@ struct PresentOptions {
     GridType grid = GridType::None;
     float gridSpacing = 64.0f;                 // pixels de toile
     std::uint32_t gridColor = 0x33000000u;     // ARGB, alpha = opacité de la grille
+    bool negative = false;                     // feuille affichée en négatif (espace de travail inchangé)
 };
 
 // Brosses à mélange (estompe) : appliquées directement au calque actif, tampon par tampon, dans l'ordre.
@@ -78,6 +79,11 @@ struct StrokeStyle {
     // K/S mélangé = (1 − t) × K/S(dessous) + t × K/S(couleur), t = wet × opacité ;
     // R = 1 + K/S − sqrt(K/S² + 2 K/S) ; alpha = a + t(1 − a). Si le dessous est transparent : source-over.
     bool pigment = false;
+    // Mélange spectral (pixel_math::blendSpectral) à la place du pigment simple ; prime sur pigment.
+    bool spectral = false;
+    // Gomme « mie de pain » : à la fusion, l'opacité de gommage a devient pixel_math::grainLift(grain, a), lu dans le
+    // grain de la feuille au pixel de toile. Les tampons n'appliquent alors aucun grain.
+    bool grainLift = false;
 };
 
 // Ticket de relecture asynchrone d'une tuile du calque actif.
@@ -148,7 +154,9 @@ public:
     // passe alors en mode final : il recompose lui-même, tuile par tuile, l'image finale dans la texture `above`
     // (below + active + wet + pile du dessus) pour les tuiles touchées, et present() affiche `above` seule.
     virtual void setFinalMode(bool enabled) = 0;
-    virtual void finalTileBegin(int tx, int ty) = 0;   // copie below + active (+ wet, écrêtage) de la tuile
+    // below, puis l'actif (+ wet, écrêtage, opacité) fusionné avec le mode donné à setActiveBlendMode. present() hors
+    // mode final applique le même mode.
+    virtual void finalTileBegin(int tx, int ty) = 0;
     virtual void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
                                 const std::uint8_t* clipBase) = 0;
     virtual void finalTileEnd() = 0;                   // écrit le résultat dans `above` à (tx, ty)
@@ -199,6 +207,8 @@ public:
 
     // --- Affichage (v2) -----------------------------------------------------------------------------
     virtual void setPresentOptions(const PresentOptions& options) = 0;
+    /// Expérimentation : mipmaps des pointes bitmap (ignoré par les rendus qui ne l'implémentent pas).
+    virtual void setTipMipmaps(bool) {}
 
     // --- Aperçu de transformation (v3) --------------------------------------------------------------
     // Contenu soulevé d'une transformation : texture réduite (au plus 2048 px de côté) couvrant la boîte de toile

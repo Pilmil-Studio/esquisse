@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Umfärben</string>
+    <string name="restyle_size">Größe ändern</string>
+    <string name="restyle_done_fmt">Variante erstellt. Neu berechnete Schritte: %1$d</string>
+    <string name="restyle_not_stroke">Dieser Schritt ist kein Strich.</string>
+    <string name="restyle_frozen">Eine spätere Löschung oder Ebenenkopie hält den alten Strich fest.</string>
+</resources>

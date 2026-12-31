@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Gabarits</string>
+    <string name="ux_gabarits_name">Nom du gabarit</string>
+    <string name="ux_gabarits_save">Enregistrer</string>
+    <string name="ux_gabarits_empty">Aucun gabarit enregistré.</string>
+    <string name="ux_gabarits_apply">Appliquer</string>
+    <string name="ux_gabarits_apply_cd">Appliquer %1$s</string>
+    <string name="ux_gabarits_delete">Supprimer</string>
+    <string name="ux_gabarits_delete_cd">Supprimer %1$s</string>
+    <string name="ux_gabarits_delete_title">Supprimer le gabarit ?</string>
+    <string name="ux_gabarits_cancel">Annuler</string>
+    <string name="ux_gabarits_limit_canvas">Toile trop grande pour cet appareil.</string>
+    <string name="ux_gabarits_limit_layers">Trop de calques pour cet appareil.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d calque</item>
+        <item quantity="other">%d calques</item>
+    </plurals>
+</resources>

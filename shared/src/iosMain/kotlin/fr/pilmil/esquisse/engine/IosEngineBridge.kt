@@ -138,6 +138,7 @@ data class IosTextLayerInfo(
     val align: Int = 0,
     val fontId: String = "",
     val text: String = "",
+    val letterSpacing: Float = 0f,
 )
 
 /** Options d'animation image par image (`es_animation_options`). */
@@ -869,12 +870,13 @@ class IosEngineBridge(
         grid: Int,
         gridSpacing: Float,
         gridColorArgb: Int,
+        negative: Boolean,
     ): Int = withEngine {
         es_set_present_options(
             it,
             paperArgb.toUInt(),
             paperGrain,
-            if (grayscale) 1 else 0,
+            PresentFlags.of(grayscale, negative),
             grid,
             gridSpacing,
             gridColorArgb.toUInt(),
@@ -1178,6 +1180,7 @@ class IosEngineBridge(
                 align = nativeInfo.align,
                 fontId = nativeInfo.font_id.toKString(),
                 text = nativeInfo.utf8_text.toKString(),
+                letterSpacing = nativeInfo.letter_spacing,
             )
         }
     }
@@ -1428,6 +1431,7 @@ class IosEngineBridge(
             align = info.align
             writeUtf8To(info.fontId, font_id, 64)
             writeUtf8To(info.text, utf8_text, 1024)
+            letter_spacing = info.letterSpacing
         }
 
     fun provenanceSetStrokeInputMeta(

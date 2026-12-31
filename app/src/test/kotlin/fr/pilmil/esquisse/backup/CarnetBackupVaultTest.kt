@@ -2,8 +2,11 @@ package fr.pilmil.esquisse.backup
 
 import fr.pilmil.core.platform.backup.AndroidBackupVault
 import fr.pilmil.core.platform.backup.BackupVault
+import fr.pilmil.esquisse.color.UserPalette
+import fr.pilmil.esquisse.color.UserPalettesStore
 import fr.pilmil.esquisse.library.GridType
 import fr.pilmil.esquisse.library.LibraryRepository
+import fr.pilmil.esquisse.reference.ReferenceState
 import fr.pilmil.esquisse.library.PaperTint
 import fr.pilmil.esquisse.library.SimpleJson
 import org.junit.Assert.assertArrayEquals
@@ -24,6 +27,55 @@ class CarnetBackupVaultTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun legacyArchiveKeepsPalettesAndMalformedPaletteDoesNotPublishCarnet() {
+        val repo = LibraryRepository(tempFolder.root)
+        val crypto = AndroidBackupVault(iterations = 1_000)
+        val vault = CarnetBackupVault(repo, crypto)
+        val store = UserPalettesStore(File(tempFolder.root, "palettes.json"))
+        val local = store.create("Locale")
+        val payload = linkedMapOf<String, Any?>(
+            "format" to "esquisse-carnet",
+            "version" to 1,
+            "carnet" to mapOf("title" to "Test"),
+            "files" to emptyList<Any>(),
+        )
+        fun restore() {
+            val archive = crypto.encrypt(SimpleJson.formatCompactObject(payload), "phrase-secrete".toCharArray())
+            vault.restoreCarnetFromBytes(archive, "phrase-secrete".toCharArray())
+        }
+        restore()
+        assertEquals(local, store.load())
+        val before = repo.listCarnets().map { it.meta.id }
+        payload["userPalettes"] = """{"version":1,"palettes":[{"id":"x","name":"Test","colors":[null]}]}"""
+        try {
+            restore()
+            fail("Palette invalide acceptée")
+        } catch (_: CarnetBackupException.CorruptedArchiveException) {
+            assertEquals(before, repo.listCarnets().map { it.meta.id })
+            assertEquals(local, store.load())
+        }
+    }
+
+    @Test
+    fun paletteRestoreKeepsEditsAndDoesNotDuplicateOnSecondImport() {
+        val repo = LibraryRepository(tempFolder.root)
+        val vault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Test")
+        val store = UserPalettesStore(File(tempFolder.root, "palettes.json"))
+        val original = UserPalette("id", "Encre", listOf(-123, -1), listOf("a", "b"))
+        val edited = original.copy(name = "Modifiée")
+        val other = UserPalette("autre", "Vide", emptyList())
+        store.save(listOf(original))
+        val archive = vault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
+        store.save(listOf(edited, other))
+        repeat(2) { vault.restoreCarnetFromBytes(archive, "phrase-secrete".toCharArray()) }
+        val result = store.load()
+        assertEquals(listOf(edited, other), result.take(2))
+        assertEquals(original, result.drop(2).single().copy(id = original.id))
+        assertNotEquals(original.id, result.last().id)
+    }
 
     @Test
     fun roundTripWithRealAndroidBackupVaultPreservesAllFilesAndCreatesNewCarnet() {
@@ -260,6 +312,8 @@ class CarnetBackupVaultTest {
             "variant-board.json",
             "flat-swatches.json",
             "reference.jpg",
+            "reference-2.jpg",
+            "reference-6.jpg",
             "named-selections/Ciel%20haut.sel",
             "named-selections/.brouillon.sel",
             "assets/import_3.png.indices",
@@ -268,6 +322,10 @@ class CarnetBackupVaultTest {
         for (path in sheetFiles) {
             File(sheet.dir, path).apply { parentFile?.mkdirs() }.writeText(path)
         }
+        repo.saveFeuilletReference(
+            sheet.dir,
+            ReferenceState(0f, 0f, 0.3f, images = listOf("reference.jpg", "reference-2.jpg", "reference-6.jpg")),
+        )
         File(carnet.dir, "export-recipes.json").writeText("recettes")
 
         val container = backupVault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
@@ -276,6 +334,29 @@ class CarnetBackupVaultTest {
         val dir = restored.feuillets.single().dir
         for (path in sheetFiles) assertEquals(path, File(dir, path).readText())
         assertEquals("recettes", File(restored.dir, "export-recipes.json").readText())
+    }
+
+    @Test
+    fun removedReferenceImagesStayOutOfTheBackup() {
+        val repo = LibraryRepository(tempFolder.root) { 1000L }
+        val backupVault = CarnetBackupVault(repo, AndroidBackupVault(iterations = 1_000))
+        val carnet = repo.createCarnet("Atelier")
+        val kept = repo.createFeuillet(carnet.meta.id, "Gardée")!!
+        val closed = repo.createFeuillet(carnet.meta.id, "Fermée")!!
+        for (sheet in listOf(kept, closed)) {
+            File(sheet.dir, "reference.jpg").writeText("a")
+            File(sheet.dir, "reference-2.jpg").writeText("b")
+        }
+        // Métadonnées d'avant la planche : une image, sans liste. L'autre feuille n'a plus de référence du tout.
+        repo.saveFeuilletReference(kept.dir, ReferenceState(0f, 0f, 0.3f))
+
+        val container = backupVault.exportCarnetToBytes(carnet.dir, "phrase-secrete".toCharArray())
+        val restored = backupVault.restoreCarnetFromBytes(container, "phrase-secrete".toCharArray(), "restauré")
+
+        val names = restored.feuillets.flatMap { sheet ->
+            sheet.dir.list().orEmpty().filter { it.startsWith("reference") }
+        }
+        assertEquals(listOf("reference.jpg"), names)
     }
 
     @Test

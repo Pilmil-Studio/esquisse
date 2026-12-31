@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">Дзеркало майстерні</string>
     <string name="innov_mirror_bw">Перцептивне Ч/Б</string>
     <string name="innov_mirror_flip">Швидке віддзеркалення</string>
+    <string name="innov_mirror_negative">Негатив</string>
     <string name="innov_mirror_grid_none">Без сітки пропорцій</string>
     <string name="innov_mirror_grid_thirds">Правило третин</string>
     <string name="innov_mirror_grid_golden">Золотий перетин</string>

@@ -26,9 +26,10 @@ constexpr int kMaxCoord = 1 << 20;
 constexpr std::uint16_t kScratchLayer = 0;
 constexpr std::size_t kMaxFontBytes = 16u * 1024u * 1024u;
 
-TileKey planeKey(std::uint16_t lid, int tx, int ty, bool mask) noexcept {
+// mask : plan à un octet par pixel ; height : parmi eux, la hauteur d'empâtement.
+TileKey planeKey(std::uint16_t lid, int tx, int ty, bool mask, bool height = false) noexcept {
     return makeTileKey(lid, static_cast<std::uint16_t>(tx), static_cast<std::uint16_t>(ty)) |
-           (mask ? kLayerMask8Plane : TileKey{0});
+           (height ? kLayerHeightPlane : mask ? kLayerMask8Plane : TileKey{0});
 }
 
 // --- Géométrie des opérations de toile ------------------------------------------------------------------
@@ -150,7 +151,7 @@ bool isAllFill(const std::uint8_t* p, std::size_t n, std::uint8_t fill) noexcept
 
 // Tuile d'arrivée (dtx, dty) d'un plan, par copie de pixels. out : tileBytes ; renvoie faux si elle ne vaut que `fill`.
 bool computeIntegerTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid, bool mask, std::uint8_t fill,
-                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf) {
+                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf, bool height = false) {
     const int bpp = mask ? 1 : 4;
     const std::size_t bytes = mask ? kMaskTileBytes : kTileBytes;
     std::memset(out, fill, bytes);
@@ -171,7 +172,7 @@ bool computeIntegerTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid
     }
     for (int sty = syMin / kTile; sty <= syMax / kTile; ++sty) {
         for (int stx = sxMin / kTile; stx <= sxMax / kTile; ++stx) {
-            const TileKey key = planeKey(lid, stx, sty, mask);
+            const TileKey key = planeKey(lid, stx, sty, mask, height);
             if (store.state(key) == TileState::Empty) {
                 continue;   // vaut `fill` partout : déjà dans out
             }
@@ -228,7 +229,7 @@ void buildAxis(int srcN, int dstN, int first, int count, std::vector<AxisSpan>& 
 
 bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid, bool mask, std::uint8_t fill,
                        int dtx, int dty, std::uint8_t* out, std::uint8_t* srcBuf, std::vector<float>& acc,
-                       std::vector<AxisSpan>& axX, std::vector<AxisSpan>& axY) {
+                       std::vector<AxisSpan>& axX, std::vector<AxisSpan>& axY, bool height = false) {
     const int bpp = mask ? 1 : 4;
     const std::size_t bytes = mask ? kMaskTileBytes : kTileBytes;
     std::memset(out, fill, bytes);
@@ -241,7 +242,7 @@ bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid,
     bool any = false;
     for (int sty = axY.front().lo / kTile; sty <= axY.back().hi / kTile; ++sty) {
         for (int stx = axX.front().lo / kTile; stx <= axX.back().hi / kTile; ++stx) {
-            const TileKey key = planeKey(lid, stx, sty, mask);
+            const TileKey key = planeKey(lid, stx, sty, mask, height);
             if (store.state(key) == TileState::Empty) {
                 if (!mask) {
                     continue;
@@ -315,15 +316,8 @@ bool computeScaledTile(TileStore& store, const CanvasGeom& g, std::uint16_t lid,
 
 // Les polices sont des fichiers `fonts/<identifiant>` sous le dossier du document (ou des ressources du rejeu).
 bool readFontFile(const std::string& baseDir, const std::string& fontId, std::vector<std::uint8_t>& out) {
-    if (fontId.empty() || fontId.size() > 63u || fontId.find("..") != std::string::npos) {
+    if (!isSafeFontId(fontId)) {
         return false;
-    }
-    for (const char c : fontId) {
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                        c == '.' || c == '_' || c == '-';
-        if (!ok) {
-            return false;
-        }
     }
     std::ifstream f(detail::joinPath(detail::joinPath(baseDir, "fonts"), fontId), std::ios::binary | std::ios::ate);
     if (!f) {
@@ -345,7 +339,8 @@ int fillTextRecord(const es_text_layer_info* info, TextLayerRecord& rec) {
     }
     if (!std::isfinite(info->x) || !std::isfinite(info->y) || !std::isfinite(info->angle_deg) ||
         !std::isfinite(info->font_px) || info->font_px <= 0.5f || info->font_px > 4096.0f ||
-        info->align < 0 || info->align > 2) {
+        info->align < 0 || info->align > 2 || !std::isfinite(info->letter_spacing) ||
+        info->letter_spacing < kMinLetterSpacing || info->letter_spacing > kMaxLetterSpacing) {
         return ES_ERR_ARGUMENT;
     }
     const std::size_t fontLen = ::strnlen(info->font_id, sizeof(info->font_id));
@@ -359,6 +354,7 @@ int fillTextRecord(const es_text_layer_info* info, TextLayerRecord& rec) {
     rec.angleDeg = info->angle_deg;
     rec.argb = info->argb;
     rec.align = info->align;
+    rec.letterSpacing = info->letter_spacing;
     rec.fontId.assign(info->font_id, fontLen);
     rec.utf8Text.assign(info->utf8_text, textLen);
     return ES_OK;
@@ -396,6 +392,7 @@ TextLayerMeta metaFromRecord(const TextLayerRecord& rec) {
     m.align = rec.align;
     m.font_id = rec.fontId;
     m.utf8_text = rec.utf8Text;
+    m.letter_spacing = rec.letterSpacing;
     return m;
 }
 
@@ -438,6 +435,9 @@ int Engine::canvasCrop(int x, int y, int width, int height) {
     if (const int rc = planGeometry(rec, cfg_.canvas_w, cfg_.canvas_h, cfg_.budget_bytes, g, identity); rc != ES_OK) {
         return rc;
     }
+    if (!reliefAllowsCanvas(g.dstW, g.dstH)) {
+        return ES_ERR_MEMORY;   // avant le journal : le rejeu n'a rien à refuser
+    }
     if (identity) {
         return ES_OK;
     }
@@ -473,6 +473,9 @@ int Engine::canvasResize(int newWidth, int newHeight, int anchor, int resample) 
     bool identity = false;
     if (const int rc = planGeometry(rec, cfg_.canvas_w, cfg_.canvas_h, cfg_.budget_bytes, g, identity); rc != ES_OK) {
         return rc;
+    }
+    if (!reliefAllowsCanvas(g.dstW, g.dstH)) {
+        return ES_ERR_MEMORY;   // avant le journal : le rejeu n'a rien à refuser
     }
     if (identity) {
         return ES_OK;
@@ -548,14 +551,16 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         std::uint32_t id;
         bool mask;
         std::uint8_t fill;
+        bool height;
     };
     std::vector<PlaneRef> planes;
     for (const LayerState& node : layers_) {
         if (!node.isGroup()) {
-            planes.push_back(PlaneRef{node.id, false, 0u});
+            planes.push_back(PlaneRef{node.id, false, 0u, false});
+            if (node.kind == kNodeLayer) planes.push_back(PlaneRef{node.id, true, 0u, true});
         }
         if (hasMask(node)) {
-            planes.push_back(PlaneRef{node.id, true, node.mask_default});
+            planes.push_back(PlaneRef{node.id, true, node.mask_default, false});
         }
     }
 
@@ -582,7 +587,7 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         std::vector<TileKey> oldKeys;
         for (int ty = 0; ty < oldTy; ++ty) {
             for (int tx = 0; tx < oldTx; ++tx) {
-                const TileKey key = planeKey(lid, tx, ty, plane.mask);
+                const TileKey key = planeKey(lid, tx, ty, plane.mask, plane.height);
                 if (tileStore_->state(key) != TileState::Empty) {
                     oldKeys.push_back(key);
                 }
@@ -604,13 +609,13 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
                 const bool filled =
                     g.kind == GeomKind::Scale
                         ? computeScaledTile(*tileStore_, g, lid, plane.mask, plane.fill, dtx, dty, tileBuf.data(),
-                                            srcBuf.data(), acc, axX, axY)
+                                            srcBuf.data(), acc, axX, axY, plane.height)
                         : computeIntegerTile(*tileStore_, g, lid, plane.mask, plane.fill, dtx, dty, tileBuf.data(),
-                                             srcBuf.data());
+                                             srcBuf.data(), plane.height);
                 if (!filled) {
                     continue;
                 }
-                tileStore_->write(planeKey(kScratchLayer, dtx, dty, plane.mask), tileBuf.data());
+                tileStore_->write(planeKey(kScratchLayer, dtx, dty, plane.mask, plane.height), tileBuf.data());
                 made.push_back((static_cast<std::uint32_t>(dty) << 16) | static_cast<std::uint32_t>(dtx));
             }
         }
@@ -623,8 +628,8 @@ int Engine::executeCanvasOp(const CanvasOpRecord& rec, bool recordUndo, bool upd
         for (const std::uint32_t packed : made) {
             const int dtx = static_cast<int>(packed & 0xFFFFu);
             const int dty = static_cast<int>(packed >> 16);
-            const TileKey scratch = planeKey(kScratchLayer, dtx, dty, plane.mask);
-            const TileKey dst = planeKey(lid, dtx, dty, plane.mask);
+            const TileKey scratch = planeKey(kScratchLayer, dtx, dty, plane.mask, plane.height);
+            const TileKey dst = planeKey(lid, dtx, dty, plane.mask, plane.height);
             if (recordUndo && had.count(dst) == 0u) {
                 captureInto(entry, dst);   // tuile vide avant : l'annulation la retire
                 spillGrowingEntry(entry);
@@ -822,6 +827,7 @@ int Engine::textLayerGet(int id, es_text_layer_info* out) const {
     out->align = m.align;
     copyUtf8(out->font_id, sizeof(out->font_id), m.font_id);
     copyUtf8(out->utf8_text, sizeof(out->utf8_text), m.utf8_text);
+    out->letter_spacing = m.letter_spacing;
     return ES_OK;
 }
 
@@ -911,7 +917,7 @@ void Engine::rasterizeTextLayerToTiles(std::uint32_t layerId, const TextLayerMet
     const int ch = static_cast<int>(cfg_.canvas_h);
     RasterizedText rast;
     if (!rasterizeUtf8Text(font.data(), font.size(), meta.utf8_text.c_str(), meta.x, meta.y, meta.font_px, meta.align,
-                           meta.angle_deg, cw, ch, rast) ||
+                           meta.angle_deg, cw, ch, rast, meta.letter_spacing * meta.font_px) ||
         rast.w == 0 || rast.h == 0 || rast.alpha.empty()) {
         return;
     }

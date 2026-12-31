@@ -47,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -151,6 +152,7 @@ class AtelierActions(
     val onOpenInnovations: () -> Unit = {},
     /** Importe un fichier SVG comme nouveau calque vectoriel dans ce feuillet. */
     val onImportSvgLayer: () -> Unit = {},
+    val onMergePeer: () -> Unit = {},
     /** Ouvre l'éditeur de courbes Bézier sur un calque vectoriel et referme le popover. */
     val onEditVector: (layerId: Int) -> Unit = {},
     /** Sélectionne les pixels opaques (alpha >= 128) du calque donné et active le mode Sélection. */
@@ -389,7 +391,7 @@ private fun LayersTab(
     val newVectorCd = stringResource(R.string.ux_vector_new_layer_cd)
     LayerExtraActions(controller)
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         // En grands caractères, l'onglet sélectionné suffit à titrer.
         if (largeText()) Spacer(Modifier.weight(1f)) else SectionTitle(stringResource(R.string.atelier_tab_layers), Modifier.weight(1f))
         if (folder == null) {
@@ -554,6 +556,7 @@ private fun LayersTab(
                         maskEditing = controller.maskEditNodeId == node.id,
                         onEditMask = { controller.editMask(node.id) },
                         dropInto = hint?.into == true && hint.valid,
+                        locked = controller.isLocked(node.id),
                         dragging = dragging,
                         rowFocus = rowFocus,
                         moves = moves,
@@ -642,6 +645,8 @@ private fun LayersTab(
                             onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
                             opacityActions = opacityActions(controller, layer.id),
                             onChange = { controller.updateLayer(it) },
+                            relief = node.relief.takeUnless { node.isVector },
+                            onToggleRelief = { controller.setLayerRelief(layer.id, !node.relief) },
                             onRename = { controller.renameLayer(layer.id, it) },
                             onDuplicate = { controller.duplicateLayer(layer.id) },
                             onMergeDown = { controller.mergeLayerDown(layer.id) },
@@ -756,7 +761,7 @@ private fun rowDescription(row: LayerTreeRow, rank: Int): String {
     }
 }
 
-/** Suite d'un réglage d'opacité en direct : aperçu sans étape d'annulation, puis une seule étape, ou retour en arrière. */
+/** Suite d'un réglage d'opacité en direct : aperçu, puis enregistrement, ou retour en arrière. */
 private class OpacityActions(val preview: (Float) -> Unit, val commit: (Float) -> Unit, val cancel: () -> Unit)
 
 private fun opacityActions(controller: AtelierController, id: Int) = OpacityActions(
@@ -875,6 +880,7 @@ private fun GroupRow(
     maskEditing: Boolean,
     onEditMask: () -> Unit,
     dropInto: Boolean,
+    locked: Boolean,
     dragging: Boolean,
     rowFocus: FocusRequester,
     moves: List<HandleAction>,
@@ -996,6 +1002,14 @@ private fun GroupRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
+                if (locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        stringResource(R.string.layer_locked_badge),
+                        tint = EsquisseColors.StudioMutedLight,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 LayerEyeButton(
                     name = spokenName,
                     eyeState = if (group.visible) LayerEyeState.VISIBLE else LayerEyeState.HIDDEN,
@@ -1133,6 +1147,12 @@ private fun GroupDetails(
         LayerBlendMenu(group.blendMode, showLabel = true, isGroup = true) {
             controller.updateGroup(group.copy(blendMode = it))
         }
+        ToggleChip(
+            stringResource(R.string.layer_lock),
+            controller.isLocked(group.id),
+            Icons.Default.Lock,
+            Icons.Default.LockOpen,
+        ) { controller.toggleLayerLock(group.id) }
         NodeTreeActions(controller, group)
         MaskActions(controller, group)
         Row(
@@ -1548,8 +1568,8 @@ private fun familyLabel(family: BlendFamily): Int? = when (family) {
 }
 
 /**
- * Pilule d'opacité : la glisser montre le résultat sur la toile, la relâcher crée une seule étape d'annulation. Un
- * simple toucher ouvre des valeurs et des pas de 5 % ; le lecteur d'écran la traite comme un curseur.
+ * Pilule d'opacité : la glisser montre le résultat sur la toile, la relâcher l'enregistre (le moteur n'annule pas
+ * les propriétés de calque). Un simple toucher ouvre des valeurs et des pas de 5 % ; le lecteur d'écran la traite comme un curseur.
  */
 @Composable
 private fun LayerOpacityPill(opacity: Float, actions: OpacityActions, modifier: Modifier = Modifier) {
@@ -1717,7 +1737,8 @@ private fun LayerBlendMenu(
                     if (showLabel) description else modeLabel,
                     color = EsquisseColors.StudioAccent,
                     fontSize = 12.sp,
-                    maxLines = if (showLabel) 2 else 1,
+                    maxLines = 2,
+                    textAlign = if (showLabel) TextAlign.Start else TextAlign.Center,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1782,6 +1803,8 @@ private fun LayerDetails(
     onToggleLock: () -> Unit = {},
     hiddenInTimelapse: Boolean = false,
     onToggleTimelapse: () -> Unit = {},
+    relief: Boolean? = null,
+    onToggleRelief: () -> Unit = {},
 ) {
     var opacity by remember(layer.id, layer.opacity) { mutableFloatStateOf(layer.opacity) }
     val opacityLabel = stringResource(R.string.slider_opacity)
@@ -1870,6 +1893,15 @@ private fun LayerDetails(
                 Icons.Default.Movie,
                 onClick = onToggleTimelapse,
             )
+            if (relief != null) {
+                ToggleChip(
+                    stringResource(R.string.layer_relief),
+                    relief,
+                    Icons.Default.Check,
+                    Icons.Default.Add,
+                    onClick = onToggleRelief,
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ToggleChip(stringResource(R.string.layer_alpha_lock), layer.alphaLock, Icons.Default.Lock, Icons.Default.LockOpen) {
@@ -2206,6 +2238,9 @@ private fun ToolsTab(
                     modifier = Modifier.weight(1f),
                 ) { onFill(fill.copy(referenceAll = true)) }
             }
+            AtelierChoiceChip(stringResource(R.string.fill_under_line), fill.underLine) {
+                onFill(fill.copy(underLine = !fill.underLine))
+            }
         }
     }
 
@@ -2310,6 +2345,18 @@ private fun CanvasTab(
         )
     }
     if (d.hasSymmetry) {
+        Text(
+            stringResource(R.string.sym_organic_fmt, (d.organic * 100f).roundToInt()),
+            color = EsquisseColors.StudioPaperDefault,
+            fontSize = 12.sp,
+        )
+        val organicLabel = stringResource(R.string.sym_organic)
+        Slider(
+            value = d.organic,
+            onValueChange = { controller.applyDisplay(d.copy(organic = if (it < 0.03f) 0f else it)) },
+            colors = studioSliderColors(),
+            modifier = Modifier.semantics { contentDescription = organicLabel },
+        )
         AtelierChip(stringResource(R.string.sym_center_reset), false) { controller.applyDisplay(d.copy(centerX = null, centerY = null)) }
     }
 
@@ -2364,47 +2411,9 @@ private fun CanvasTab(
         }
         AtelierChip(stringResource(R.string.persp_reset), false, onClick = onResetPerspective)
     }
+    AtelierChip(stringResource(R.string.persp_trace), false, corner = 4.dp) { onPerspectiveChange(perspective.copy(tracing = true)) }
 
-    SectionTitle(stringResource(R.string.shape_guide_title))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        AtelierChoiceChip(stringResource(R.string.persp_off), shapeGuide.type == 0, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 0))
-        }
-        AtelierChoiceChip(stringResource(R.string.shape_guide_ruler), shapeGuide.type == 1, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 1))
-        }
-        AtelierChoiceChip(stringResource(R.string.shape_guide_ellipse), shapeGuide.type == 2, modifier = Modifier.weight(1f)) {
-            onShapeGuideChange(shapeGuide.copy(type = 2))
-        }
-    }
-    if (shapeGuide.type != 0) {
-        SwitchRow(stringResource(R.string.persp_snap), shapeGuide.snap) {
-            onShapeGuideChange(shapeGuide.copy(snap = it))
-        }
-        SectionTitle(stringResource(R.string.shape_guide_angle, GuideGeometry.displayDegrees(shapeGuide.angleDeg)))
-        Slider(
-            value = GuideGeometry.halfTurn(shapeGuide.angleDeg),
-            onValueChange = { onShapeGuideChange(shapeGuide.copy(angleDeg = it)) },
-            valueRange = -90f..90f,
-            colors = studioSliderColors(),
-        )
-        if (shapeGuide.type == 2) {
-            SectionTitle(stringResource(R.string.shape_guide_rx, shapeGuide.rx.toInt()))
-            Slider(
-                value = shapeGuide.rx,
-                onValueChange = { onShapeGuideChange(shapeGuide.copy(rx = it)) },
-                valueRange = 40f..800f,
-                colors = studioSliderColors(),
-            )
-            SectionTitle(stringResource(R.string.shape_guide_ry, shapeGuide.ry.toInt()))
-            Slider(
-                value = shapeGuide.ry,
-                onValueChange = { onShapeGuideChange(shapeGuide.copy(ry = it)) },
-                valueRange = 40f..800f,
-                colors = studioSliderColors(),
-            )
-        }
-    }
+    ShapeGuideSection(shapeGuide, onShapeGuideChange)
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.guides_paper))
@@ -2479,6 +2488,7 @@ private fun CanvasTab(
         )
     }
     CanvasStudioSection(controller.studio)
+    StudioAidsSection(controller)
 }
 
 @Composable
@@ -2551,6 +2561,11 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
         label = stringResource(R.string.ux_vector_import_layer),
         onClick = actions.onImportSvgLayer,
     )
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.peer_merge_action),
+        onClick = actions.onMergePeer,
+    )
 
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     SectionTitle(stringResource(R.string.files_export))
@@ -2558,6 +2573,187 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     var embedXmp by rememberSaveable { mutableStateOf(false) }
     var hardwareAttestation by rememberSaveable { mutableStateOf(false) }
     var includeJournal by rememberSaveable { mutableStateOf(true) }
+    var pendingPreflightFormat by remember { mutableStateOf<fr.pilmil.esquisse.export.ExportPreflightFormat?>(null) }
+    var preflightWithPaper by rememberSaveable { mutableStateOf(true) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var showComicBoardDialog by remember { mutableStateOf(false) }
+
+    var pendingAuditReport by remember { mutableStateOf<fr.pilmil.esquisse.export.ExchangeExportAuditReport?>(null) }
+    val executeExchangeExport: (ExportFormat) -> Unit = { format ->
+        if (format == ExportFormat.ORA && includeProof) {
+            controller.exportWithProvenance(
+                format = ExportFormat.ORA,
+                withPaper = preflightWithPaper,
+                embedXmp = false,
+                hardwareAttestation = hardwareAttestation,
+            )
+        } else {
+            controller.export(format, withPaper = preflightWithPaper)
+        }
+    }
+    pendingAuditReport?.let { report ->
+        ExchangeExportWarningDialog(
+            report = report,
+            onDismiss = { pendingAuditReport = null },
+            onProceed = {
+                pendingAuditReport = null
+                executeExchangeExport(report.format)
+            },
+        )
+    }
+
+    pendingPreflightFormat?.let { preflightFmt ->
+        val input = controller.exportPreflightInput(withPaper = preflightWithPaper)
+        val report = remember(preflightFmt, input) {
+            fr.pilmil.esquisse.export.ExportPreflight.evaluate(preflightFmt, input)
+        }
+        ExportPreflightDialog(
+            report = report,
+            formats = fr.pilmil.esquisse.export.ExportPreflightFormat.entries,
+            onSelectFormat = { pendingPreflightFormat = it },
+            withPaper = preflightWithPaper,
+            onWithPaperChange = { preflightWithPaper = it },
+            onDismiss = { pendingPreflightFormat = null },
+            onConfirm = {
+                pendingPreflightFormat = null
+                when (preflightFmt) {
+                    fr.pilmil.esquisse.export.ExportPreflightFormat.PDF -> actions.onExportSheetPdf()
+                    else -> {
+                        val fmt = preflightFmt.toAtelierFormat() ?: return@ExportPreflightDialog
+                        if (fmt == ExportFormat.ORA || fmt == ExportFormat.PSD) {
+                            controller.prepareExchangeExportAudit(fmt) { report ->
+                                if (report.hasWarnings) pendingAuditReport = report else executeExchangeExport(fmt)
+                            }
+                        } else if (includeProof && fmt == ExportFormat.PNG) {
+                            controller.exportWithProvenance(
+                                format = fmt,
+                                withPaper = preflightWithPaper,
+                                embedXmp = embedXmp,
+                                hardwareAttestation = hardwareAttestation,
+                            )
+                        } else {
+                            controller.export(fmt, withPaper = preflightWithPaper)
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    if (showComicBoardDialog) {
+        val cfg = controller.comicBoard
+        val (pdfW, pdfH) = fr.pilmil.esquisse.atelier.ComicBoardConfig.pdfPagePoints(
+            controller.physicalPaper,
+            controller.canvasWidthPx,
+            controller.canvasHeightPx,
+        )
+        AlertDialog(
+            onDismissRequest = { showComicBoardDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            title = { Text(stringResource(R.string.ux_bd_title)) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    SwitchRow(
+                        label = stringResource(R.string.ux_bd_enable),
+                        checked = cfg.enabled,
+                        onChange = { controller.comicBoard = cfg.copy(enabled = it) },
+                    )
+                    Text(
+                        text = stringResource(R.string.ux_bd_pdf_dims, pdfW, pdfH),
+                        fontSize = 12.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                    Text(stringResource(R.string.ux_bd_cols, cfg.cols), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.cols.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(cols = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 1f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_COLS.toFloat(),
+                        steps = fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_COLS - 2,
+                    )
+                    Text(stringResource(R.string.ux_bd_rows, cfg.rows), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.rows.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(rows = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 1f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_ROWS.toFloat(),
+                        steps = fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_ROWS - 2,
+                    )
+                    Text(stringResource(R.string.ux_bd_bleed, cfg.bleedMm), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.bleedMm.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(bleedMm = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 0f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_BLEED_MM.toFloat(),
+                    )
+                    Text(stringResource(R.string.ux_bd_gutter, cfg.gutterMm), fontSize = 12.sp)
+                    Slider(
+                        value = cfg.gutterMm.toFloat(),
+                        onValueChange = { controller.comicBoard = cfg.copy(gutterMm = kotlin.math.round(it).toInt()).normalized() },
+                        valueRange = 0f..fr.pilmil.esquisse.atelier.ComicBoardConfig.MAX_GUTTER_MM.toFloat(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        AtelierChip(
+                            label = stringResource(R.string.ux_bd_ltr),
+                            selected = cfg.direction == fr.pilmil.esquisse.atelier.ReadingDirection.LEFT_TO_RIGHT,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            controller.comicBoard = cfg.copy(direction = fr.pilmil.esquisse.atelier.ReadingDirection.LEFT_TO_RIGHT)
+                        }
+                        AtelierChip(
+                            label = stringResource(R.string.ux_bd_rtl),
+                            selected = cfg.direction == fr.pilmil.esquisse.atelier.ReadingDirection.RIGHT_TO_LEFT,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            controller.comicBoard = cfg.copy(direction = fr.pilmil.esquisse.atelier.ReadingDirection.RIGHT_TO_LEFT)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showComicBoardDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    if (showTemplatesDialog) {
+        val appContext = androidx.compose.ui.platform.LocalContext.current
+        val store = remember(appContext) {
+            fr.pilmil.esquisse.library.SheetTemplateStore(
+                java.io.File(appContext.filesDir, fr.pilmil.esquisse.library.SheetTemplateStore.DIRECTORY),
+            )
+        }
+        var templates by remember { mutableStateOf(store.list()) }
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SheetTemplatesPanel(
+                        templates = templates,
+                        onSave = { name ->
+                            store.save(controller.buildSheetTemplate(name))
+                            templates = store.list()
+                        },
+                        onApply = { showTemplatesDialog = false },
+                        onDelete = { t ->
+                            store.delete(t.id)
+                            templates = store.list()
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplatesDialog = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2577,19 +2773,10 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_png), false, modifier = Modifier.weight(1f)) {
-            if (includeProof) {
-                controller.exportWithProvenance(
-                    format = ExportFormat.PNG,
-                    withPaper = true,
-                    embedXmp = embedXmp,
-                    hardwareAttestation = hardwareAttestation,
-                )
-            } else {
-                controller.export(ExportFormat.PNG)
-            }
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PNG
         }
         AtelierChip(stringResource(R.string.export_jpg), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.JPG)
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.JPG
         }
     }
     AtelierChip(stringResource(R.string.export_selection_png), false) {
@@ -2635,19 +2822,10 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
             modifier = Modifier.widthIn(min = 48.dp, max = 84.dp),
         )
         AtelierChip(stringResource(R.string.export_ora), false, modifier = Modifier.weight(1f)) {
-            if (includeProof) {
-                controller.exportWithProvenance(
-                    format = ExportFormat.ORA,
-                    withPaper = true,
-                    embedXmp = false,
-                    hardwareAttestation = hardwareAttestation,
-                )
-            } else {
-                controller.export(ExportFormat.ORA)
-            }
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.ORA
         }
         AtelierChip(stringResource(R.string.export_psd), false, modifier = Modifier.weight(1f)) {
-            controller.export(ExportFormat.PSD)
+            pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PSD
         }
     }
 
@@ -2714,13 +2892,23 @@ private fun FilesTab(controller: AtelierController, actions: AtelierActions) {
     HorizontalDivider(color = EsquisseColors.StudioBorder)
     FileActionRow(
         icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_gabarits_title),
+        onClick = { showTemplatesDialog = true },
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
+        label = stringResource(R.string.ux_bd_title),
+        onClick = { showComicBoardDialog = true },
+    )
+    FileActionRow(
+        icon = Icons.Default.Layers,
         label = stringResource(R.string.ux_vector_mode_svg),
-        onClick = { controller.export(ExportFormat.SVG) },
+        onClick = { pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.SVG },
     )
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,
         label = stringResource(R.string.export_pdf_sheet),
-        onClick = actions.onExportSheetPdf,
+        onClick = { pendingPreflightFormat = fr.pilmil.esquisse.export.ExportPreflightFormat.PDF },
     )
     FileActionRow(
         icon = Icons.Default.PictureAsPdf,
@@ -2882,8 +3070,9 @@ internal fun AtelierChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = false, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 internal fun AtelierChoiceChip(
@@ -2891,8 +3080,9 @@ internal fun AtelierChoiceChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    corner: Dp = 10.dp,
     onClick: () -> Unit,
-) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, onClick = onClick)
+) = AtelierChipContent(label, selected, modifier, isChoice = true, enabled = enabled, corner = corner, onClick = onClick)
 
 @Composable
 private fun AtelierChipContent(
@@ -2901,19 +3091,22 @@ private fun AtelierChipContent(
     modifier: Modifier,
     isChoice: Boolean,
     enabled: Boolean = true,
+    corner: Dp,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val chipShape = RoundedCornerShape(corner.coerceAtMost(4.dp))
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated)
+            .clip(chipShape)
+            .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
             .border(
                 width = if (selected) 1.dp else 0.dp,
-                color = if (selected) EsquisseColors.StudioAccent else Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
+                color = if (selected) colors.primary else Color.Transparent,
+                shape = chipShape,
             )
             .then(if (isChoice) Modifier.semantics { this.selected = selected } else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -2923,16 +3116,16 @@ private fun AtelierChipContent(
             Icon(
                 Icons.Default.Check,
                 contentDescription = null,
-                tint = EsquisseColors.StudioAccent,
+                tint = colors.onPrimaryContainer,
                 modifier = Modifier.padding(end = 4.dp).size(12.dp),
             )
         }
         Text(
             text = label,
             color = when {
-                !enabled -> EsquisseColors.StudioDimmed
-                selected -> EsquisseColors.StudioAccent
-                else -> EsquisseColors.StudioPaperDefault
+                !enabled -> colors.onSurfaceVariant.copy(alpha = 0.6f)
+                selected -> colors.onPrimaryContainer
+                else -> colors.onSurface
             },
             fontSize = 12.sp,
             maxLines = 2,

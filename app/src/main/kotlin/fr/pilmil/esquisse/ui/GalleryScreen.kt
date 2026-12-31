@@ -83,8 +83,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -95,6 +98,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -104,6 +108,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import fr.pilmil.esquisse.R
@@ -134,6 +139,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Date
+import java.text.DateFormat
+import fr.pilmil.esquisse.library.TrashKind
+import fr.pilmil.esquisse.library.TrashEntry
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -141,6 +155,10 @@ fun GalleryScreen(
     carnets: List<CarnetEntry>,
     selectedCarnetId: String,
     thumbVersion: Int,
+    pinnedByCarnet: Map<String, Set<String>> = emptyMap(),
+    templates: List<fr.pilmil.esquisse.library.SheetTemplate> = emptyList(),
+    onCreateFromTemplate: (carnetId: String, fr.pilmil.esquisse.library.SheetTemplate) -> Unit = { _, _ -> },
+    onDeleteTemplate: (String) -> Unit = {},
     onThumbnailGenerated: () -> Unit = {},
     onSelectCarnet: (String) -> Unit,
     /** Second appui sur le carnet déjà choisi : rouvrir son feuillet actif (dernier ouvert, repli vers l'original). */
@@ -178,6 +196,7 @@ fun GalleryScreen(
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
     onSetSheetSort: (carnetId: String, sort: SheetSort) -> Unit = { _, _ -> },
     onSetSheetOrder: (carnetId: String, order: List<String>) -> Unit = { _, _ -> },
+    onSetSheetPinned: (carnetId: String, feuilletId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
     /** Feuillet ouvert directement dans l'Atelier ; il peut toujours revenir au Carnet. */
     onCreateIllustration: (carnetId: String, widthPx: Int, heightPx: Int) -> Unit = { _, _, _ -> },
     /** Import d'une tranche de PDF ; null retire l'entrée du menu. */
@@ -186,6 +205,11 @@ fun GalleryScreen(
     capabilities: AtelierCapabilities? = null,
     onOpenArtistIdentity: () -> Unit = {},
     onOpenVerifyArtwork: () -> Unit = {},
+    trash: List<TrashEntry> = emptyList(),
+    onOpenTrash: () -> Unit = {},
+    onRestoreTrash: (entryId: String) -> Unit = {},
+    onDeleteTrash: (entryId: String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val window = LocalConfiguration.current
@@ -213,6 +237,7 @@ fun GalleryScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showNewCarnetDialog by remember { mutableStateOf(false) }
     var showCustomFeuilletDialog by remember { mutableStateOf(false) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
     var carnetToRename by remember { mutableStateOf<CarnetEntry?>(null) }
     var carnetToDelete by remember { mutableStateOf<CarnetEntry?>(null) }
     var feuilletToRename by remember { mutableStateOf<FeuilletEntry?>(null) }
@@ -225,12 +250,34 @@ fun GalleryScreen(
     var vaultProgressMessage by remember { mutableStateOf<String?>(null) }
     var vaultResultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showTrash by rememberSaveable { mutableStateOf(false) }
+    fun openTrash() {
+        onOpenTrash()
+        showTrash = true
+    }
+    if (showTrash) {
+        TrashDialog(
+            entries = trash,
+            onRestore = onRestoreTrash,
+            onDelete = onDeleteTrash,
+            onEmpty = onEmptyTrash,
+            onDismiss = { showTrash = false },
+        )
+    }
     var recipeCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
     recipeCarnet?.let { carnet ->
         NotebookRecipeDialog(carnet, onDismiss = { recipeCarnet = null })
     }
     var pdfCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
     var pdfBusy by remember { mutableStateOf(false) }
+    var batchExportCarnet by remember { mutableStateOf<CarnetEntry?>(null) }
+    var pendingBatchSheets by remember { mutableStateOf<List<FeuilletEntry>>(emptyList()) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var batchProgressText by remember { mutableStateOf<String?>(null) }
+    val batchCancelled = remember { AtomicBoolean(false) }
+    var pendingStorageWarning by remember {
+        mutableStateOf<Triple<fr.pilmil.esquisse.export.StorageCheckResult, List<FeuilletEntry>, fr.pilmil.esquisse.export.BatchExportFormat>?>(null)
+    }
     var reorderOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     val msgPdfDone = stringResource(R.string.msg_pdf_done)
@@ -244,6 +291,75 @@ fun GalleryScreen(
                 val ok = onExportCarnetPdf(carnet, uri)
                 pdfBusy = false
                 vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
+            }
+        }
+    }
+
+    fun finishBatchExport(title: String, summary: fr.pilmil.esquisse.export.BatchExportSummary) {
+        fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
+        batchBusy = false
+        batchProgressText = null
+        batchExportCarnet = null
+        val msg = when {
+            summary.cancelled -> context.getString(R.string.ux_export_lot_cancelled)
+            summary.exportedCount == 0 && summary.failedCount > 0 ->
+                context.getString(R.string.ux_export_lot_unavailable)
+            summary.failedCount > 0 ->
+                context.getString(R.string.ux_export_lot_partial, summary.exportedCount, summary.failedCount)
+            else -> context.getString(R.string.ux_export_lot_done, summary.exportedCount)
+        }
+        vaultResultDialog = title to msg
+    }
+
+    val batchPdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val carnet = batchExportCarnet
+        val sheets = pendingBatchSheets
+        pendingBatchSheets = emptyList()
+        if (uri != null && carnet != null && sheets.isNotEmpty()) {
+            batchCancelled.set(false)
+            batchBusy = true
+            scope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    fr.pilmil.esquisse.export.BatchExporter.exportPdf(
+                        context = context,
+                        uri = uri,
+                        title = carnet.meta.title,
+                        sheets = sheets,
+                        isCancelled = batchCancelled::get,
+                        onProgress = { cur, tot ->
+                            scope.launch {
+                                batchProgressText = context.getString(R.string.ux_export_lot_progress, cur, tot)
+                            }
+                        },
+                    )
+                }
+                finishBatchExport(carnet.meta.title, summary)
+            }
+        }
+    }
+
+    val batchPngTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        val carnet = batchExportCarnet
+        val sheets = pendingBatchSheets
+        pendingBatchSheets = emptyList()
+        if (treeUri != null && carnet != null && sheets.isNotEmpty()) {
+            batchCancelled.set(false)
+            batchBusy = true
+            scope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    fr.pilmil.esquisse.export.BatchExporter.exportPngsToTree(
+                        context = context,
+                        treeUri = treeUri,
+                        sheets = sheets,
+                        isCancelled = batchCancelled::get,
+                        onProgress = { cur, tot ->
+                            scope.launch {
+                                batchProgressText = context.getString(R.string.ux_export_lot_progress, cur, tot)
+                            }
+                        },
+                    )
+                }
+                finishBatchExport(carnet.meta.title, summary)
             }
         }
     }
@@ -436,6 +552,11 @@ fun GalleryScreen(
                             )
                         }
                     }
+                    if (!compact) {
+                        TextButton(onClick = ::openTrash, shape = RoundedCornerShape(4.dp)) {
+                            Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk, maxLines = 1)
+                        }
+                    }
                     Box {
                         if (compact) {
                             IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
@@ -517,6 +638,16 @@ fun GalleryScreen(
                                     onOpenVerifyArtwork()
                                 },
                             )
+                            if (compact) {
+                                HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        openTrash()
+                                    },
+                                )
+                            }
                         }
                     }
                     if (compact) {
@@ -690,6 +821,32 @@ fun GalleryScreen(
                         fontWeight = FontWeight.Medium,
                     )
                 }
+                if (templates.isNotEmpty() && activeCarnetId.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showTemplatesDialog = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ux_gabarits_title),
+                            color = EsquisseColors.StationeryInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                if (activeCarnet != null && activeCarnet.feuillets.isNotEmpty()) {
+                    TextButton(
+                        onClick = { batchExportCarnet = activeCarnet },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ux_export_lot_title),
+                            color = EsquisseColors.StationeryInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
 
             // Barre de recherche multi-carnets
@@ -732,13 +889,19 @@ fun GalleryScreen(
 
             // Grille des feuillets (du carnet actif ou résultats de recherche multi-carnets)
             val isSearching = searchQuery.isNotBlank()
+            val activePinnedIds = pinnedByCarnet[activeCarnetId].orEmpty()
+            val pinnedMembersByCarnet = remember(carnets, pinnedByCarnet) {
+                carnets.associate { c ->
+                    c.meta.id to SheetOrganizer.pinnedMemberIds(c.feuillets, pinnedByCarnet[c.meta.id].orEmpty())
+                }
+            }
             val searchResults = remember(carnets, searchQuery) {
                 if (isSearching) searchFeuillets(carnets, searchQuery) else emptyList()
             }
             val displayedResults: List<FeuilletSearchResult> = if (isSearching) {
                 searchResults
             } else {
-                activeCarnet?.let { c -> SheetOrganizer.order(c.feuillets, c.meta.sheetSort, c.meta.sheetOrder) }
+                activeCarnet?.let { c -> SheetOrganizer.order(c.feuillets, c.meta.sheetSort, c.meta.sheetOrder, activePinnedIds) }
                     .orEmpty().map { FeuilletSearchResult(it, "") }
             }
             if (displayedResults.isEmpty()) {
@@ -779,22 +942,26 @@ fun GalleryScreen(
                         key = { "${it.feuillet.carnetId}/${it.feuillet.meta.id}" },
                     ) { item ->
                         val feuillet = item.feuillet
-                        val allSheets = activeCarnet?.feuillets.orEmpty()
+                        val carnetSheets = carnets.firstOrNull { it.meta.id == feuillet.carnetId }?.feuillets
+                            ?: activeCarnet?.feuillets.orEmpty()
+                        val isPinned = feuillet.meta.id in pinnedMembersByCarnet[feuillet.carnetId].orEmpty()
                         FeuilletCard(
                             feuillet = feuillet,
+                            isPinned = isPinned,
                             branchLabel = when {
                                 feuillet.meta.isVariant -> stringResource(
                                     R.string.gallery_variant_of_fmt,
                                     feuillet.meta.branchName ?: "",
-                                    allSheets.firstOrNull { it.meta.id == feuillet.meta.parentId }?.meta?.title ?: "",
+                                    carnetSheets.firstOrNull { it.meta.id == feuillet.meta.parentId }?.meta?.title ?: "",
                                 )
-                                else -> SheetOrganizer.variantCount(allSheets, feuillet.meta.id).takeIf { it > 0 }?.let {
+                                else -> SheetOrganizer.variantCount(carnetSheets, feuillet.meta.id).takeIf { it > 0 }?.let {
                                     pluralStringResource(R.plurals.gallery_variant_count, it, it)
                                 }
                             },
                             carnetLabel = item.carnetTitle.takeIf { isSearching && it.isNotBlank() },
                             thumbVersion = thumbVersion,
                             onOpen = { onOpenFeuillet(feuillet) },
+                            onTogglePin = { onSetSheetPinned(feuillet.carnetId, feuillet.meta.id, !isPinned) },
                             onRename = { feuilletToRename = feuillet },
                             onEditStyle = { feuilletToStyle = feuillet },
                             onDuplicate = {
@@ -959,7 +1126,7 @@ fun GalleryScreen(
     carnetToDelete?.let { carnet ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.carnet_delete_title),
-            message = stringResource(R.string.carnet_delete_message, carnet.meta.title),
+            message = stringResource(R.string.ux_corbeille_carnet_message, carnet.meta.title),
             onDismiss = { carnetToDelete = null },
             onConfirm = {
                 onDeleteCarnet(carnet.meta.id)
@@ -995,7 +1162,7 @@ fun GalleryScreen(
     feuilletToDelete?.let { feuillet ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.feuillet_delete_title),
-            message = stringResource(R.string.feuillet_delete_message, feuillet.meta.title),
+            message = stringResource(R.string.ux_corbeille_sheet_message, feuillet.meta.title),
             onDismiss = { feuilletToDelete = null },
             onConfirm = {
                 onDeleteFeuillet(feuillet.carnetId, feuillet.meta.id)
@@ -1017,6 +1184,98 @@ fun GalleryScreen(
             onConfirm = { title, paperArgb, gridType, w, h, physicalPaper, isVector ->
                 showCustomFeuilletDialog = false
                 onCreateCustomFeuillet(activeCarnetId, title, paperArgb, gridType, w, h, physicalPaper, isVector)
+            },
+        )
+    }
+
+    batchExportCarnet?.let { carnet ->
+        val ordered = remember(carnet) { SheetOrganizer.order(carnet.feuillets, carnet.meta.sheetSort) }
+        fun launchBatchPicker(
+            selectedOrdered: List<FeuilletEntry>,
+            format: fr.pilmil.esquisse.export.BatchExportFormat,
+        ) {
+            pendingBatchSheets = selectedOrdered
+            when (format) {
+                fr.pilmil.esquisse.export.BatchExportFormat.PDF ->
+                    batchPdfSaver.launch("${carnet.meta.title.ifBlank { "carnet" }}_lot.pdf")
+                fr.pilmil.esquisse.export.BatchExportFormat.PNG ->
+                    batchPngTreePicker.launch(null)
+            }
+        }
+        BatchExportDialog(
+            sheets = ordered,
+            busy = batchBusy,
+            progressText = batchProgressText,
+            onExport = { selectedOrdered, format ->
+                val maxW = selectedOrdered.maxOfOrNull { it.meta.widthPx } ?: 2048
+                val maxH = selectedOrdered.maxOfOrNull { it.meta.heightPx } ?: 2048
+                val required = fr.pilmil.esquisse.export.StoragePreflight.estimateExportBytes(
+                    widthPx = maxW,
+                    heightPx = maxH,
+                    pageCount = selectedOrdered.size,
+                )
+                val check = fr.pilmil.esquisse.export.StoragePreflight.evaluate(
+                    availableBytes = fr.pilmil.esquisse.export.StoragePreflight.availableBytesForDir(context.cacheDir),
+                    requiredBytes = required,
+                )
+                if (check.status != fr.pilmil.esquisse.export.StorageCheckStatus.OK) {
+                    pendingStorageWarning = Triple(check, selectedOrdered, format)
+                } else {
+                    launchBatchPicker(selectedOrdered, format)
+                }
+            },
+            onCancelExport = {
+                batchCancelled.set(true)
+                fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
+            },
+            onDismiss = { batchExportCarnet = null },
+        )
+        pendingStorageWarning?.let { (check, selectedOrdered, format) ->
+            StorageWarningDialog(
+                check = check,
+                onContinue = {
+                    pendingStorageWarning = null
+                    launchBatchPicker(selectedOrdered, format)
+                },
+                onChooseOtherLocation = {
+                    pendingStorageWarning = null
+                    launchBatchPicker(selectedOrdered, format)
+                },
+                onDismiss = { pendingStorageWarning = null },
+            )
+        }
+    }
+
+    if (showTemplatesDialog && activeCarnetId.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showTemplatesDialog = false },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+            containerColor = EsquisseColors.StationeryBg,
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SheetTemplatesPanel(
+                        templates = templates,
+                        onSave = {},
+                        onApply = { template ->
+                            showTemplatesDialog = false
+                            onCreateFromTemplate(activeCarnetId, template)
+                        },
+                        onDelete = { template -> onDeleteTemplate(template.id) },
+                        limitFor = { template ->
+                            template.limitExceeded(
+                                maxSide = budget.tier.maxCanvasSide,
+                                maxArea = budget.tier.maxCanvasSide.toLong() * budget.tier.maxCanvasSide.toLong(),
+                                maxLayers = budget.tier.maxLayers,
+                            )
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplatesDialog = false }) {
+                    Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                }
             },
         )
     }
@@ -1280,10 +1539,12 @@ private fun CarnetCoverCard(
 @Composable
 private fun FeuilletCard(
     feuillet: FeuilletEntry,
+    isPinned: Boolean = false,
     branchLabel: String? = null,
     carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
+    onTogglePin: () -> Unit = {},
     onRename: () -> Unit,
     onEditStyle: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1298,6 +1559,11 @@ private fun FeuilletCard(
     ) {
         value = loadThumbnailAsync(feuillet.thumbFile)
     }
+    val pinActionCd = stringResource(
+        if (isPinned) R.string.ux_epingles_unpin_cd else R.string.ux_epingles_pin_cd,
+        feuillet.meta.title,
+    )
+    val borderColor = if (isPinned) EsquisseColors.StationeryAccentInk else EsquisseColors.StationeryBorder
 
     Surface(
         color = EsquisseColors.StationeryCard,
@@ -1305,8 +1571,16 @@ private fun FeuilletCard(
         shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(pinActionCd) {
+                        onTogglePin()
+                        true
+                    },
+                )
+            }
             .clickable(role = Role.Button, onClick = onOpen),
     ) {
         Column {
@@ -1346,6 +1620,33 @@ private fun FeuilletCard(
                         maxLines = if (largeText()) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (isPinned) {
+                        val pinBadgeLabel = stringResource(R.string.ux_epingles_badge)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = pinBadgeLabel
+                            },
+                        ) {
+                            Icon(
+                                imageVector = PushPinIcon,
+                                contentDescription = null,
+                                tint = EsquisseColors.StationeryAccentInk,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = pinBadgeLabel.uppercase(),
+                                color = EsquisseColors.StationeryAccentInk,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.08.em,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     if (branchLabel != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -1396,6 +1697,18 @@ private fun FeuilletCard(
                         onDismissRequest = { menuExpanded = false },
                         containerColor = EsquisseColors.StationeryCard,
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(if (isPinned) R.string.ux_epingles_unpin else R.string.ux_epingles_pin),
+                                    color = EsquisseColors.StationeryInk,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onTogglePin()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_rename)) },
                             onClick = {
@@ -1620,6 +1933,117 @@ private fun RenameDialog(
 }
 
 @Composable
+private fun TrashDialog(
+    entries: List<TrashEntry>,
+    onRestore: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onEmpty: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var toDelete by remember { mutableStateOf<TrashEntry?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    val dates = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val shape = RoundedCornerShape(4.dp)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(EsquisseColors.StationeryBg)
+                .safeDrawingPadding(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.ux_corbeille_title),
+                    color = EsquisseColors.StationeryInk,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = { confirmEmpty = true }, shape = shape) {
+                        Text(stringResource(R.string.ux_corbeille_empty_action), color = EsquisseColors.StationeryDanger)
+                    }
+                    TextButton(onClick = onDismiss, shape = shape) {
+                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+            if (entries.isEmpty()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ux_corbeille_empty_state), color = EsquisseColors.StationeryInk)
+                    TextButton(onClick = onDismiss, shape = shape) {
+                        Text(stringResource(R.string.action_close), color = EsquisseColors.StationeryInk)
+                    }
+                }
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(entries, key = { it.id }) { entry ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(entry.title, color = EsquisseColors.StationeryInk, fontSize = 16.sp)
+                        val origin = if (entry.kind == TrashKind.CARNET) {
+                            stringResource(R.string.ux_corbeille_kind_carnet)
+                        } else {
+                            entry.carnetTitle
+                        }
+                        Text(
+                            text = "$origin · ${dates.format(Date(entry.deletedAtMs))}",
+                            color = EsquisseColors.StationeryMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val restoreLabel = stringResource(R.string.ux_corbeille_restore_cd, entry.title)
+                            TextButton(
+                                onClick = { onRestore(entry.id) },
+                                shape = shape,
+                                modifier = Modifier.semantics { contentDescription = restoreLabel },
+                            ) {
+                                Text(stringResource(R.string.ux_corbeille_restore), color = EsquisseColors.StationeryAccentInk)
+                            }
+                            val deleteLabel = stringResource(R.string.ux_corbeille_delete_cd, entry.title)
+                            TextButton(
+                                onClick = { toDelete = entry },
+                                shape = shape,
+                                modifier = Modifier.semantics { contentDescription = deleteLabel },
+                            ) {
+                                Text(stringResource(R.string.action_delete), color = EsquisseColors.StationeryDanger)
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+                }
+            }
+        }
+    }
+    toDelete?.let { entry ->
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.ux_corbeille_delete_title),
+            message = stringResource(R.string.ux_corbeille_delete_message, entry.title),
+            onDismiss = { toDelete = null },
+            onConfirm = {
+                onDelete(entry.id)
+                toDelete = null
+            },
+        )
+    }
+    if (confirmEmpty) {
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.ux_corbeille_empty_title),
+            message = stringResource(R.string.ux_corbeille_empty_message),
+            onDismiss = { confirmEmpty = false },
+            onConfirm = {
+                onEmpty()
+                confirmEmpty = false
+            },
+        )
+    }
+}
+
+@Composable
 private fun ConfirmDeleteDialog(
     title: String,
     message: String,
@@ -1729,7 +2153,8 @@ private fun CustomFeuilletDialog(
     val adaptedDpi = remember(printMode, fits, paper, budget) {
         if (printMode && !fits && dimensions != null) CanvasFormats.lowerCompatibleDpi(paper, budget) else null
     }
-    val advisedLayers = AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
+    val advisedLayers = capabilities?.advisedLayerCount
+        ?: AtelierCapabilities.of(DeviceProfile.sessionClass(), budget).advisedLayerCount
     val highDefPresets = capabilities?.highDefPresets.orEmpty()
 
     AlertDialog(
@@ -2004,6 +2429,39 @@ private fun PaperAndGridSelector(
             }
         }
     }
+}
+
+private val PushPinIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "PushPin",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathBuilder().apply {
+            moveTo(16f, 9f)
+            verticalLineTo(4f)
+            horizontalLineToRelative(1f)
+            verticalLineTo(2f)
+            horizontalLineTo(7f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(1f)
+            verticalLineToRelative(5f)
+            lineTo(5f, 12f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(6f)
+            verticalLineToRelative(7f)
+            lineToRelative(1f, 1f)
+            lineToRelative(1f, -1f)
+            verticalLineToRelative(-7f)
+            horizontalLineToRelative(6f)
+            verticalLineToRelative(-2f)
+            lineToRelative(-3f, -3f)
+            close()
+        }.nodes,
+        fill = SolidColor(Color.Black),
+    ).build()
 }
 
 private fun sortLabel(sort: SheetSort): Int = when (sort) {

@@ -1,0 +1,86 @@
+<resources>
+    <string name="ux_preflight_title">Pemeriksaan ekspor</string>
+    <string name="ux_preflight_action_export">Ekspor</string>
+    <string name="ux_preflight_action_cancel">Batal</string>
+    <string name="ux_preflight_paper_toggle">Latar kertas</string>
+    <string name="ux_preflight_section_format">Format</string>
+    <string name="ux_preflight_section_output">Ukuran dan latar</string>
+    <string name="ux_preflight_section_structure">Lapisan dan batas</string>
+    <string name="ux_preflight_label_dimensions">Ukuran akhir</string>
+    <string name="ux_preflight_dim_rescaled">Diskalakan dari %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="other">%1$d halaman</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparansi</string>
+    <string name="ux_preflight_paper_opaque_grain">Latar kertas buram (%1$s, serat dipertahankan)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Latar kertas buram (%1$s, halus)</string>
+    <string name="ux_preflight_paper_transparent">Latar transparan, warna dan serat kertas dihilangkan</string>
+    <string name="ux_preflight_paper_psd">Lapisan transparan; kertas hanya pada pratinjau gabungan</string>
+    <string name="ux_preflight_paper_ora">Lapisan transparan; kertas disimpan untuk Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Persegi kertas polos (%1$s), tanpa tekstur serat</string>
+    <string name="ux_preflight_impact_limited">Terbatas</string>
+    <string name="ux_preflight_impact_flattened">Diratakan</string>
+    <string name="ux_preflight_impact_preserved">Disimpan</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="other">%1$d lapisan terlihat</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Lapisan tunggal tanpa kehilangan struktur.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="other">%1$d lapisan terlihat digabung menjadi satu gambar</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="other">%1$d lapisan vektor diubah menjadi piksel</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="other">%1$d masker tetap dapat diedit</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="other">%1$d masker aktif diratakan ke dalam gambar</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="other">%1$d masker aktif diterapkan ke piksel lapisan</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="other">%1$d lapisan bermasker dirasterisasi sebagai PNG tertanam</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="other">%1$d masker grup diabaikan dalam SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="other">%1$d masker nonaktif tidak disimpan</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="other">%1$d masker kliping diterapkan ke piksel</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="other">%1$d grup dipertahankan (kedalaman maks. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="other">%1$d grup diratakan (kedalaman maks. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="other">%1$d grup Teruskan dengan opasitas berkurang dapat berbeda di aplikasi lain</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="other">%1$d elemen melebihi kedalaman %2$d dilewati dalam SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="other">%1$d lapisan tersembunyi dikecualikan dari berkas</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="other">%1$d lapisan tersembunyi disertakan dalam berkas</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="other">%1$d mode paduan dipertahankan</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="other">%1$d mode paduan digabung ke dalam gambar</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="other">%1$d mode paduan dirender tanpa latar kertas</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="other">%1$d mode Tambah diganti dengan Normal dalam SVG</item>
+    </plurals>
+</resources>

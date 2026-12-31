@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_corbeille_title">Prullenbak</string>
+    <string name="ux_corbeille_kind_carnet">Schetsboek</string>
+    <string name="ux_corbeille_carnet_message">Schetsboek ‘%s’ wordt naar de prullenbak verplaatst.</string>
+    <string name="ux_corbeille_sheet_message">Blad ‘%s’ wordt naar de prullenbak verplaatst.</string>
+    <string name="ux_corbeille_empty_state">De prullenbak is leeg.</string>
+    <string name="ux_corbeille_empty_action">Legen</string>
+    <string name="ux_corbeille_restore">Herstellen</string>
+    <string name="ux_corbeille_restore_cd">%1$s herstellen</string>
+    <string name="ux_corbeille_delete_cd">%1$s definitief verwijderen</string>
+    <string name="ux_corbeille_delete_title">Definitief verwijderen?</string>
+    <string name="ux_corbeille_delete_message">‘%s’ kan niet worden hersteld.</string>
+    <string name="ux_corbeille_empty_title">Prullenbak legen?</string>
+    <string name="ux_corbeille_empty_message">De inhoud kan niet worden hersteld.</string>
+</resources>

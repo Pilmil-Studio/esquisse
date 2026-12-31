@@ -9,8 +9,10 @@ on:
       - "engine/include/**"
       - "engine/src/**"
       - "engine/render_metal/**"
+      - "engine/tests/parity/**"
       - "shared/**"
       - "iosApp/**"
+      - "app/src/main/assets/fonts/**"
       - "scripts/build-ios-xcframework.sh"
       - "version.properties"
       - ".github/workflows/ios.yml"
@@ -19,8 +21,10 @@ on:
       - "engine/include/**"
       - "engine/src/**"
       - "engine/render_metal/**"
+      - "engine/tests/parity/**"
       - "shared/**"
       - "iosApp/**"
+      - "app/src/main/assets/fonts/**"
       - "scripts/build-ios-xcframework.sh"
       - "version.properties"
       - ".github/workflows/ios.yml"
@@ -136,6 +140,31 @@ jobs:
             -derivedDataPath build/ios/derived \
             -resultBundlePath build/ios/tests.xcresult
 
+      - name: Captures des écrans (clair et sombre)
+        continue-on-error: true
+        run: |
+          OUT=build/ios/captures
+          mkdir -p "$OUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/ios/derived/Build/Products/Debug-iphonesimulator/Esquisse.app
+          for theme in light dark; do
+            xcrun simctl ui "$UDID" appearance "$theme"
+            for screen in gallery layers; do
+              xcrun simctl launch --terminate-running-process "$UDID" fr.esquisse.app -capture "$screen"
+              sleep 12
+              xcrun simctl io "$UDID" screenshot "$OUT/$screen-$theme.png"
+            done
+          done
+
+      - name: Envoyer les captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures-ios
+          path: build/ios/captures
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Résultats des tests
         if: failure()
         uses: actions/upload-artifact@v4
@@ -144,6 +173,15 @@ jobs:
           path: build/ios/tests.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Compiler pour appareil (sans signature)
+        run: |
+          ./gradlew --no-daemon :shared:linkDebugFrameworkIosArm64
+          xcodebuild build \
+            -project iosApp/Esquisse.xcodeproj -scheme Esquisse -configuration Debug \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios/derived-device \
+            CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO
 
       - name: XCFramework
         uses: actions/upload-artifact@v4

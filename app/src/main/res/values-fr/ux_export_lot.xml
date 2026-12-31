@@ -1,0 +1,15 @@
+<resources>
+    <string name="ux_export_lot_title">Export par lot</string>
+    <string name="ux_export_lot_select_all">Tout sélectionner</string>
+    <string name="ux_export_lot_clear_all">Tout effacer</string>
+    <string name="ux_export_lot_format_pdf">PDF</string>
+    <string name="ux_export_lot_format_png">PNG séparés</string>
+    <string name="ux_export_lot_move_up">Monter</string>
+    <string name="ux_export_lot_move_down">Descendre</string>
+    <string name="ux_export_lot_empty">Sélectionnez au moins un feuillet.</string>
+    <string name="ux_export_lot_progress">Export %1$d / %2$d…</string>
+    <string name="ux_export_lot_done">%1$d feuillet(s) exporté(s).</string>
+    <string name="ux_export_lot_partial">%1$d exporté(s), %2$d en échec.</string>
+    <string name="ux_export_lot_cancelled">Export annulé.</string>
+    <string name="ux_export_lot_unavailable">Destination indisponible.</string>
+</resources>

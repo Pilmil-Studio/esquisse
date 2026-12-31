@@ -1,6 +1,7 @@
 package fr.pilmil.esquisse.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -110,5 +111,56 @@ class SheetOrganizerTest {
         val meta = repo.readCarnetMeta(File(repo.carnetsRoot, cid))
         assertEquals(SheetSort.MANUAL, meta.sheetSort)
         assertEquals(listOf(original.meta.id, v1.meta.id), meta.sheetOrder)
+    }
+
+    @Test
+    fun pinnedFamiliesLeadGalleryWhilePreservingVariantsAndInnerSortOrder() {
+        // Tri récent : sans épingle [b (90), a (50)+variantes, c (10)].
+        assertEquals(
+            listOf("c", "b", "a", "av1", "av1x", "av2"),
+            ids(SheetOrganizer.order(all, SheetSort.RECENT, pinnedIds = setOf("c"))),
+        )
+        assertEquals(
+            listOf("a", "av1", "av1x", "av2", "c", "b"),
+            ids(SheetOrganizer.order(all, SheetSort.RECENT, pinnedIds = setOf("c", "a"))),
+        )
+
+        // Tri par date de création : b (20) avant c (30) dans le groupe épinglé.
+        assertEquals(
+            listOf("b", "c", "a", "av1", "av1x", "av2"),
+            ids(SheetOrganizer.order(all, SheetSort.CREATED, pinnedIds = setOf("c", "b"))),
+        )
+
+        // Tri par nom : c épinglé passe devant, a et b restent triés par nom derrière.
+        assertEquals(
+            listOf("c", "a", "av1", "av1x", "av2", "b"),
+            ids(SheetOrganizer.order(all, SheetSort.NAME, pinnedIds = setOf("c"))),
+        )
+
+        // Tri manuel : l'ordre manuel enregistré est respecté dans chaque groupe et retrouvé au désépinglage.
+        val manual = listOf("b", "a", "c")
+        assertEquals(
+            listOf("c", "b", "a", "av1", "av1x", "av2"),
+            ids(SheetOrganizer.order(all, SheetSort.MANUAL, manualOrder = manual, pinnedIds = setOf("c"))),
+        )
+        assertEquals(
+            listOf("b", "a", "av1", "av1x", "av2", "c"),
+            ids(SheetOrganizer.order(all, SheetSort.MANUAL, manualOrder = manual, pinnedIds = emptySet())),
+        )
+    }
+
+    @Test
+    fun pinningAnyVariantPinsItsWholeFamilyAndIgnoresMissingIds() {
+        val pins = setOf("av1x", "inconnu")
+        assertEquals(
+            listOf("a", "av1", "av1x", "av2", "b", "c"),
+            ids(SheetOrganizer.order(all, SheetSort.RECENT, pinnedIds = pins)),
+        )
+        assertEquals(setOf("a"), SheetOrganizer.pinnedRootIds(all, pins))
+        assertEquals(setOf("a", "av1", "av1x", "av2"), SheetOrganizer.pinnedMemberIds(all, pins))
+        assertTrue(SheetOrganizer.isFamilyPinned(all, "a", pins))
+        assertTrue(SheetOrganizer.isFamilyPinned(all, "av2", pins))
+        assertFalse(SheetOrganizer.isFamilyPinned(all, "b", pins))
+        assertFalse(SheetOrganizer.isFamilyPinned(all, "inconnu", pins))
     }
 }

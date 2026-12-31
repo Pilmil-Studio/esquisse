@@ -47,7 +47,8 @@ internal fun BoxScope.SketchTimePanels(
     if (historyOpen && !isFreeSketch) {
         HistoryStrip(
             controller = controller,
-            onFork = { step -> historyOpen = false; controller.createVariant(step, scope) },
+            onFork = { step -> historyOpen = false; controller.variantNameStep = step },
+            onRestyle = { step, recolor -> historyOpen = false; controller.restyleStroke(step, recolor, scope) },
             onExportRange = { startStep, endStep ->
                 historyOpen = false
                 controller.exportTimelapse(scope, startStep, endStep)
@@ -70,6 +71,8 @@ internal fun BoxScope.SketchTimePanels(
         )
     }
 
+    VariantNameDialog(controller, scope)
+
     // Panneau des variantes (branches)
     if (variantsOpen && !isFreeSketch) {
         VariantsPanel(
@@ -77,6 +80,9 @@ internal fun BoxScope.SketchTimePanels(
             currentId = feuillet.meta.id,
             actions = variantActions,
             onBoardExport = controller::shareVariantBoard,
+            onRenderPreview = controller::renderVariantPreview,
+            onLoadLayers = controller::linkableLayers,
+            onTransferLayer = { src, layer, label -> controller.transferLayerFromVariant(src, layer, label) },
             onClose = { variantsOpen = false },
             modifier = Modifier
                 .align(Alignment.BottomCenter)

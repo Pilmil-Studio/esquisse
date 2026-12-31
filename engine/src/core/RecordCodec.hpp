@@ -84,6 +84,8 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *    - v3 uniquement : bloc « sélection » (voir 7) : la sélection active ; le remplissage est multiplié par sa couverture.
  *      Écrite seulement si une sélection existe : sans sélection la charge utile reste en v2, octet pour octet.
  *
+ *    - v5 : v2 + under_px:u8 (1..8) + bloc sélection (toujours présent) + target:u8 ; écrite seulement si under_px > 0.
+ *
  * 6. IMPORT (14 + path_len octets) :
  *    - version:u8 (= 2)
  *    - layer_id:u32, insert_index:i32 (u32), mode:u8, path_len:u32, utf8[path_len]
@@ -119,8 +121,34 @@ inline constexpr std::uint8_t kSelectionRecordVersion = 1;
  *      qu'aux versions 5 à 7. Écrite seulement si input_source_flags est non nul (0 = source inconnue).
  *    - STROKE_END v3 : voir StrokeEndPayload (doc/journal.hpp).
  *    - PROVENANCE_GENESIS (28) et PROVENANCE_SESSION (29) : doc/journal.hpp.
+ *
+ * 10. Historique des réglages de calque : un enregistrement STROKE_SAMPLES écrit HORS de tout trait, juste après le
+ *    LAYER_OP SetProps qu'il qualifie. Tous les lecteurs publiés ignorent un tel enregistrement sans le décoder (et la
+ *    v1.3.1 tronque les types au-delà de 26). Charge utile : marque:u8 (= 0x50), sorte:u8 (1 = étape, 2 = annulation,
+ *    3 = rétablissement), layer_id:u32, puis les réglages (opacity:f32, blend_mode:i32, flags:u8) : ceux d'avant
+ *    pour une étape, ceux d'avant puis d'après pour un rétablissement (le point de reprise ne garde pas la pile de
+ *    rétablissement : la marque doit suffire à refaire l'étape). Sans marque, un SetProps n'est pas une étape (anciens journaux). Annuler ou rétablir un réglage
+ *    n'écrit jamais UNDO / REDO, seulement un SetProps et sa marque : la pile d'un ancien lecteur, qui ne connaît pas
+ *    ces étapes, reste alignée.
+ * 11. STROKE_BEGIN v11, réglages facultatifs (écrite seulement si l'un d'eux sert ; la version 10 est réservée) :
+ *    champs de la version 5 + input_source_flags:u8 (0 permis) + réglages:u32 (masque de bits, non nul) + données dans
+ *    l'ordre des bits + bloc sélection (toujours présent) + target:u8 + la même fin étendue facultative.
+ *    - bit 0 : liftTaper:f32 (finition de pointe à la levée, ]0, 1])
+ *    - bit 5 : n:u16 (1..256), n × (tx:u16, ty:u16, humidité:u8) — mélange humide évolutif (évolution 22)
+ *    - bit 4 : dryAccumulation (aucune donnée)
+ *    - bit 3 : spectralMix (aucune donnée : mélange pigmentaire spectral à la fusion)
+ *    - bit 2 : grainLift (aucune donnée : gomme « mie de pain » grainée à la fusion)
+ *    - bit 1 : symmetryOrganic:f32 (symétrie organique, ]0, 1] ; graine = celle du trait)
  */
 
+
+// Tuile encore humide du calque au départ d'un trait à mélange évolutif (humidité effective sur 255).
+struct WetSpot {
+    std::uint16_t tx = 0;
+    std::uint16_t ty = 0;
+    std::uint8_t wetness = 0;
+};
+inline constexpr std::size_t kMaxWetSpots = 256;
 
 struct StrokeBeginPayload {
     std::uint32_t layerId = 0;
@@ -133,6 +161,7 @@ struct StrokeBeginPayload {
     float symmetryCx = 0.0f;
     float symmetryCy = 0.0f;
     std::int32_t symmetryRadialCount = 0;
+    float symmetryOrganic = 0.0f; // v11 : variation des branches reflétées (0..1)
     float stabilization = 0.0f; // v3 : niveau de stabilisation [0,1] (0 pour les anciens journaux)
     SelectionDesc selection{};  // v6 : sélection active pendant le trait (whole = pas de sélection : charge utile v5)
     bool targetMask = false;    // v7 : trait dans le masque du nœud layerId (absent = pixels)
@@ -142,8 +171,18 @@ struct StrokeBeginPayload {
     float wetSampleX = 0.0f;    // point d'échantillonnage humide exact (coordonnées de toile)
     float wetSampleY = 0.0f;
     bool hasWetSamplePos = false;
+    std::vector<WetSpot> wetMap; // v11 : non vide = le mélange évolue le long du geste
     float smudgeStrength = 0.6f;
     std::uint8_t inputSourceFlags = 0; // v9 : source et intégrité de l'entrée, sans effet sur les pixels
+    bool vectorCut = false;            // gomme sur calque vectoriel : couper au lieu de supprimer les chemins
+};
+
+struct PropsMarkRecord {
+    enum class Kind : std::uint8_t { Step = 1, Undo = 2, Redo = 3 };
+    Kind kind = Kind::Step;
+    std::uint32_t layerId = 0;
+    LayerSettings before; // Step et Redo
+    LayerSettings after;  // Redo seulement
 };
 
 enum class LayerOpKind : std::uint8_t {
@@ -172,7 +211,9 @@ enum class LayerOpKind : std::uint8_t {
     DetachRasterLink = 22,
     RecolorFlat = 23,
     AddSheetRasterLink = 24,
-    DetachSheetRasterLink = 25
+    DetachSheetRasterLink = 25,
+    ShadePass = 26,  // layerId = encrage, newLayerId = calque d'ombre créé au-dessus
+    SetRelief = 27   // évolution 25 : maskFlag = relief activé
 };
 
 struct LayerOpPayload {
@@ -197,6 +238,10 @@ struct LayerOpPayload {
     std::vector<std::uint32_t> ids;      // GroupWrap : nœuds rangés dans le groupe ; Duplicate : nouveaux ids
     std::uint8_t maskMode = 0;           // MaskAdd : ES_MASK_*
     bool maskFlag = false;               // MaskRemove : appliquer ; MaskEnable : activé
+    std::int32_t shadeStepX = 0;         // ShadePass : pas unitaire vers la lumière (Q16)
+    std::int32_t shadeStepY = 0;
+    std::uint32_t shadeDistance = 0;     // portée en pixels
+    std::uint32_t shadeArgb = 0;
 };
 
 struct FillPayload {
@@ -209,6 +254,7 @@ struct FillPayload {
     bool referenceAll = false;
     SelectionDesc selection{};  // v3 : sélection active pendant le remplissage (whole = pas de sélection : charge utile v2)
     bool targetMask = false;    // v4 : remplissage du masque du nœud layerId
+    std::uint8_t underPx = 0;   // v5 : débordement glissé sous le trait (destination-over), 0 = aucun
 };
 
 struct ImportPayload {
@@ -251,8 +297,23 @@ struct TilePatchEntry {
 struct SelectiveUndoRecord {
     std::uint32_t targetStep = 0;
     std::uint32_t layerId = 0;
+    float keep = 0.f;   // part d'opacité conservée ; 0 = trait retiré (format d'origine, version 1)
     std::vector<TilePatchEntry> tiles;
 };
+
+inline constexpr std::size_t kMaxForkLayerNameBytes = 4096;
+
+/// Plus long préfixe de `text` d'au plus `maxBytes` octets qui ne coupe pas un caractère UTF-8.
+inline std::string utf8Prefix(const std::string& text, std::size_t maxBytes) {
+    if (text.size() <= maxBytes) {
+        return text;
+    }
+    std::size_t end = maxBytes;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u) {
+        --end;
+    }
+    return text.substr(0, end);
+}
 
 struct ForkLayerRecord {
     std::uint32_t step = 0;
@@ -264,6 +325,7 @@ struct ForkLayerRecord {
     std::uint8_t flags = 1u;   // visible=1
     std::string name;
     std::vector<TilePatchEntry> tiles;
+    bool external = false;   // version 2 : contenu venu d'un pair (specs/evolutions/23)
 };
 
 struct LayerExtraRecord {
@@ -324,6 +386,7 @@ struct LiquifyRecord {
     float radiusPx = 60.0f;
     float strength = 0.5f;
     std::vector<float> xy;
+    std::vector<float> pressure; // v3 : une valeur 0..1 par point ; vide = 1 partout (v1/v2)
     SelectionDesc selection;
     std::vector<TilePatchEntry> refTiles; // v2 (mode == 4) : tuiles de référence pour rejeu déterministe
 };
@@ -356,6 +419,21 @@ struct AdjustV2Record {
     SelectionDesc selection{};
 };
 
+/** Identifiant de police utilisable comme nom de fichier sous `fonts/` : sans chemin ni remontée. */
+inline bool isSafeFontId(const std::string& id) noexcept {
+    if (id.empty() || id.size() > 63u || id.find("..") != std::string::npos) {
+        return false;
+    }
+    for (const char c : id) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct TextLayerRecord {
     std::uint8_t op = 0; // 1=Add, 2=Update
     std::uint32_t layerId = 0;
@@ -369,7 +447,11 @@ struct TextLayerRecord {
     std::int32_t align = 0;
     std::string fontId;
     std::string utf8Text;
+    float letterSpacing = 0.0f; // en fraction de fontPx ; écrit après le texte seulement s'il est non nul
 };
+
+inline constexpr float kMinLetterSpacing = -0.25f;
+inline constexpr float kMaxLetterSpacing = 2.0f;
 
 struct CanvasOpRecord {
     std::uint8_t op = 0; // 1=Crop, 2=Resize, 3=Transform
@@ -410,6 +492,7 @@ struct VectorOpRecord {
     float dy = 0.0f;
     VectorPath path{};
     VectorLayerData layerData{};
+    std::vector<VectorPath> pieces{};   // op 8 : morceaux qui remplacent le chemin pathIndex
 };
 
 std::vector<std::uint8_t> encodeNamedSelection(const SelectionDesc& selection);
@@ -466,6 +549,9 @@ bool decodeStrokeEnd(const std::vector<std::uint8_t>& buf, StrokeEndPayload& out
 
 std::vector<std::uint8_t> encodeLayerOp(const LayerOpPayload& in);
 bool decodeLayerOp(const std::vector<std::uint8_t>& buf, LayerOpPayload& out);
+std::vector<std::uint8_t> encodePropsMark(const PropsMarkRecord& in);
+/// Faux pour tout autre contenu, dont de vrais échantillons (leur premier octet vaut 1 ou 2).
+bool decodePropsMark(const std::vector<std::uint8_t>& buf, PropsMarkRecord& out);
 
 std::vector<std::uint8_t> encodeFill(const FillPayload& in);
 bool decodeFill(const std::vector<std::uint8_t>& buf, FillPayload& out);

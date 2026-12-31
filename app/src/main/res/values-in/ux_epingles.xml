@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">Sematkan</string>
+    <string name="ux_epingles_unpin">Lepas sematan</string>
+    <string name="ux_epingles_badge">Disematkan</string>
+    <string name="ux_epingles_pin_cd">Sematkan %1$s</string>
+    <string name="ux_epingles_unpin_cd">Lepas sematan %1$s</string>
+</resources>

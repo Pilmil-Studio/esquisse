@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Recolorer</string>
+    <string name="restyle_size">Retailler</string>
+    <string name="restyle_done_fmt">Variante créée. Opérations recalculées : %1$d</string>
+    <string name="restyle_not_stroke">Cette étape n\'est pas un trait.</string>
+    <string name="restyle_frozen">Un retrait ou une copie de calque plus tardif fige l\'ancien trait.</string>
+</resources>

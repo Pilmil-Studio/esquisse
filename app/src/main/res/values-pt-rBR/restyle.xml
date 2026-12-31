@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Recolorir</string>
+    <string name="restyle_size">Redimensionar</string>
+    <string name="restyle_done_fmt">Variante criada. Operações recalculadas: %1$d</string>
+    <string name="restyle_not_stroke">Esta etapa não é um traço.</string>
+    <string name="restyle_frozen">Uma remoção ou cópia de camada posterior mantém o traço antigo.</string>
+</resources>

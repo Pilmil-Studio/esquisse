@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +61,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -69,9 +72,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.color.BuiltInPalettes
@@ -186,12 +191,17 @@ fun ColorPopover(
         stringResource(R.string.palette_vivid),
     )
 
+    val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val panelShape = RoundedCornerShape(4.dp)
+
     Surface(
-        color = EsquisseColors.StudioFloatingBg,
-        shape = RoundedCornerShape(22.dp),
-        tonalElevation = 6.dp,
+        color = colors.surface,
+        shape = panelShape,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = modifier
-            .studioPanel(340.dp, RoundedCornerShape(22.dp))
+            .studioPanel(340.dp, panelShape)
             .studioPanelHeight(640.dp),
     ) {
         Column(
@@ -199,14 +209,36 @@ fun ColorPopover(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
         ) {
             CompareSwatches(compare.previous, currentColorArgb) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val target = compare.previous
                 hsv = ColorMath.argbToHsv(target)
                 commit(target)
             }
 
-            // Bande rapide : les dernières couleurs restent à portée sans faire défiler le panneau.
+            // Bande rapide : mémoire des 8 dernières nuances avec compteur en monospace.
             if (shownRecents.isNotEmpty()) {
                 val recentLabel = stringResource(R.string.recent_colors)
+                HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(R.string.color_recent_header),
+                        color = colors.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.08.em,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.color_recent_count_fmt, shownRecents.size, RecentSwatches.MAX),
+                        color = colors.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -214,12 +246,14 @@ fun ColorPopover(
                         .semantics { contentDescription = recentLabel },
                 ) {
                     shownRecents.forEach { argb ->
-                        SwatchButton(argb, argb == currentColorArgb) {
+                        SwatchButton(argb, argb == currentColorArgb, square = true) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             hsv = ColorMath.argbToHsv(argb)
                             commit(argb)
                         }
                     }
                 }
+                HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -581,6 +615,7 @@ private fun UserPalettesSection(
 
     val selectedPalette = userPalettes.find { it.id == selectedPaletteId } ?: userPalettes.firstOrNull()
 
+    val colors = MaterialTheme.colorScheme
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
@@ -600,9 +635,14 @@ private fun UserPalettesSection(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(
-                                if (selected) EsquisseColors.StudioSelectedBg else EsquisseColors.StudioFloatingElevated,
+                                if (selected) colors.primaryContainer else colors.surfaceVariant,
+                            )
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) colors.primary else Color.Transparent,
+                                shape = RoundedCornerShape(4.dp),
                             )
                             .semantics { this.selected = selected }
                             .combinedClickable(
@@ -614,7 +654,7 @@ private fun UserPalettesSection(
                     ) {
                         Text(
                             text = palette.name,
-                            color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioMutedLight,
+                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
@@ -743,7 +783,7 @@ private fun UserPalettesSection(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(Color(argb))
                                 .semantics {
                                     contentDescription = colorLabel
@@ -752,11 +792,11 @@ private fun UserPalettesSection(
                                 .border(
                                     width = if (selected) 2.dp else 1.dp,
                                     color = if (selected) {
-                                        EsquisseColors.StudioAccent
+                                        colors.primary
                                     } else {
-                                        EsquisseColors.StudioOutline
+                                        colors.outline
                                     },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                 )
                                 .combinedClickable(
                                     role = Role.Button,
@@ -820,9 +860,9 @@ private fun UserPalettesSection(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(EsquisseColors.StudioFloatingElevated)
-                            .border(1.dp, EsquisseColors.StudioBorder, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceVariant)
+                            .border(1.dp, colors.outlineVariant, RoundedCornerShape(4.dp))
                             .clickable(role = Role.Button, onClickLabel = addDesc) {
                                 paletteActions.onAddColor(selectedPalette.id, currentColorArgb)
                             },
@@ -830,7 +870,7 @@ private fun UserPalettesSection(
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = addDesc,
-                            tint = EsquisseColors.StudioMutedLight,
+                            tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -890,7 +930,8 @@ internal fun inkOn(argb: Int): Color = if (Color(argb or 0xFF000000.toInt()).lum
 /** Couleur précédente et couleur active côte à côte ; toucher la précédente la rétablit. */
 @Composable
 private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(4.dp)
     val previousText = stringResource(R.string.color_previous)
     val currentText = stringResource(R.string.color_current)
     val previousHex = colorHex(previousArgb)
@@ -901,7 +942,7 @@ private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(shape)
-            .border(1.dp, EsquisseColors.StudioOutline, shape),
+            .border(1.dp, colors.outline, shape),
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -912,9 +953,25 @@ private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -
                 .background(Color(previousArgb))
                 .clickable(role = Role.Button, onClickLabel = restore, onClick = onRestore)
                 .clearAndSetSemantics { contentDescription = "$previousText, $previousHex" }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
-            Text(previousText, color = inkOn(previousArgb), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    previousText.uppercase(),
+                    color = inkOn(previousArgb),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    previousHex,
+                    color = inkOn(previousArgb),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -924,9 +981,26 @@ private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -
                 .heightIn(min = 48.dp)
                 .background(Color(currentArgb))
                 .clearAndSetSemantics { contentDescription = "$currentText, $currentHex" }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
-            Text(currentText, color = inkOn(currentArgb), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    currentText.uppercase(),
+                    color = inkOn(currentArgb),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    currentHex,
+                    color = inkOn(currentArgb),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -934,13 +1008,14 @@ private fun CompareSwatches(previousArgb: Int, currentArgb: Int, onRestore: () -
 /** Pastille de couleur : 48 dp au toucher, 34 dp à l'œil. */
 @Composable
 private fun SwatchButton(argb: Int, selected: Boolean, square: Boolean = false, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     val label = stringResource(R.string.color_hex, colorHex(argb))
-    val shape = if (square) RoundedCornerShape(8.dp) else CircleShape
+    val shape = if (square) RoundedCornerShape(4.dp) else CircleShape
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(48.dp)
-            .clip(CircleShape)
+            .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
@@ -953,8 +1028,8 @@ private fun SwatchButton(argb: Int, selected: Boolean, square: Boolean = false, 
                 .clip(shape)
                 .background(Color(argb))
                 .border(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) EsquisseColors.StudioAccent else EsquisseColors.StudioOutline,
+                    width = if (selected) 2.5.dp else 1.dp,
+                    color = if (selected) colors.primary else colors.outline,
                     shape = shape,
                 ),
         )

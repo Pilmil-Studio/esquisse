@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">範本</string>
+    <string name="ux_gabarits_name">範本名稱</string>
+    <string name="ux_gabarits_save">儲存</string>
+    <string name="ux_gabarits_empty">沒有已儲存的範本。</string>
+    <string name="ux_gabarits_apply">套用</string>
+    <string name="ux_gabarits_apply_cd">套用 %1$s</string>
+    <string name="ux_gabarits_delete">刪除</string>
+    <string name="ux_gabarits_delete_cd">刪除 %1$s</string>
+    <string name="ux_gabarits_delete_title">刪除範本？</string>
+    <string name="ux_gabarits_cancel">取消</string>
+    <string name="ux_gabarits_limit_canvas">畫布對此裝置而言過大。</string>
+    <string name="ux_gabarits_limit_layers">圖層對此裝置而言過多。</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="other">%d 個圖層</item>
+    </plurals>
+</resources>

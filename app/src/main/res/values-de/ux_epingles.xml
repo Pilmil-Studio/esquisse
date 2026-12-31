@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">Anheften</string>
+    <string name="ux_epingles_unpin">Lösen</string>
+    <string name="ux_epingles_badge">Angeheftet</string>
+    <string name="ux_epingles_pin_cd">%1$s anheften</string>
+    <string name="ux_epingles_unpin_cd">%1$s lösen</string>
+</resources>

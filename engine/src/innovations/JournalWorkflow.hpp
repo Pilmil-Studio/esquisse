@@ -45,23 +45,6 @@ struct WorkshopCamera {
                                              int maxKeyframes = 5);
 };
 
-/// Piste 13 : Atelier partagé local hors-ligne (protocole delta `.esqpatch`, 0 socket).
-struct TandemPatch {
-    std::uint32_t peerId = 0;
-    std::uint64_t baseSeq = 0;
-    std::vector<JournalRecord> records;
-};
-
-struct TandemSession {
-    static std::vector<std::uint8_t> encodeDeltaPatch(std::uint32_t peerId, std::uint64_t baseSeq,
-                                                      const std::vector<JournalRecord>& delta);
-    static bool decodeDeltaPatch(const std::vector<std::uint8_t>& bytes, TandemPatch& out);
-    /// Union par `seq` : à numéro égal, l'enregistrement local gagne. Deux copies dessinées chacune de leur côté
-    /// réutilisent les mêmes numéros : à ne pas raccorder sans renumérotation, le travail distant serait perdu.
-    static std::vector<JournalRecord> mergePatches(const std::vector<JournalRecord>& localRecords,
-                                                   const TandemPatch& remotePatch);
-};
-
 /// Piste 15 : Symétrie organique (variation déterministe par branche).
 struct BranchVariation {
     float pressureMult = 1.0f;

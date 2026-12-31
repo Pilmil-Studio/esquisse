@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Zachowane krycie</string>
+    <string name="stroke_keep_none">Brak</string>
+    <string name="stroke_remove">Usuń</string>
+    <string name="stroke_fade">Osłab</string>
+    <string name="stroke_alpha_locked">Alfa tej warstwy jest zablokowana: jej przezroczystość by się zmieniła.</string>
+    <string name="fb_step_faded_fmt">Osłabiono pociągnięcie z kroku %1$d</string>
+    <string name="variant_name_title">Nowy wariant</string>
+    <string name="variant_name_label">Nazwa</string>
+    <string name="variant_name_create">Utwórz</string>
+    <string name="variants_compare_explain">Porównanie nakłada drugą wersję półprzezroczyście, tylko na ekranie. Nic się nie zmienia.</string>
+    <string name="variants_size_total_fmt">Wszystkie wersje: %1$s</string>
+</resources>

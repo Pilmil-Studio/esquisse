@@ -1,0 +1,4 @@
+<resources>
+    <string name="brush_comparison_initial">変更前</string>
+    <string name="brush_comparison_edited">変更後</string>
+</resources>

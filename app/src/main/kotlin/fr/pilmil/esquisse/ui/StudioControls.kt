@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -35,9 +37,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 
@@ -103,33 +107,53 @@ internal fun CollapsibleSection(
     var open by rememberSaveable(key = "section-$stateKey") { mutableStateOf(false) }
     val state = stringResource(if (open) R.string.section_state_open else R.string.section_state_closed)
     val toggleLabel = stringResource(if (open) R.string.action_collapse else R.string.action_expand)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(EsquisseColors.StudioFloatingElevated)
+                .background(if (open) colors.surfaceVariant else colors.surface)
                 .clickable(role = Role.Button, onClickLabel = toggleLabel) { open = !open }
                 .semantics {
                     heading()
                     stateDescription = state
                 }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = EsquisseColors.StudioPaperDefault, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(summary, color = EsquisseColors.StudioMutedLight, fontSize = 12.sp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title.uppercase(),
+                    color = if (open) colors.primary else colors.onSurface,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.08.em,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    summary,
+                    color = colors.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                )
             }
             Icon(
                 if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
-                tint = EsquisseColors.StudioMutedLight,
+                tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
         }
-        if (open) content()
+        if (open) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                content()
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
     }
 }

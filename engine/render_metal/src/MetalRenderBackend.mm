@@ -21,6 +21,7 @@
 #include "MetalRenderBackend.hpp"
 #include "MetalShaderTypes.h"
 #include "esquisse_metal.h"
+#include "core/Mosaic.hpp"
 #include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -317,6 +318,7 @@ private:
     TileRect tileRect(int tx, int ty) const noexcept;
     bool selectionOn() const noexcept { return selActive_ && sel_ != nil; }
     EsqStroke strokeUniforms() const noexcept;
+    EsqLive liveUniforms() const noexcept;
     void uploadMaskTile(id<MTLTexture> tex, int tx, int ty, const std::uint8_t* cov);
     bool ensureWetColour();
     bool ensureCloneTexture();
@@ -475,6 +477,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool colourJitter_ = false;
@@ -1200,10 +1204,22 @@ EsqStroke MetalRenderBackendImpl::strokeUniforms() const noexcept {
     EsqStroke s{};
     s.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
     s.opacity = std::clamp(style_.opacity, 0.0f, 1.0f);
-    s.erase = style_.erase ? 1 : 0;
+    s.erase = style_.erase ? (style_.grainLift ? 2 : 1) : 0;
     s.alphaLock = style_.alphaLock ? 1 : 0;
-    s.pigment = style_.pigment ? 1 : 0;
+    s.pigment = style_.spectral ? 2 : (style_.pigment ? 1 : 0);
     return s;
+}
+
+// Mêmes conditions que commitWet : rien ne doit changer au lever.
+EsqLive MetalRenderBackendImpl::liveUniforms() const noexcept {
+    const bool useClone = cloneActive_ && cloneActiveBrush_ &&
+                          (cloneSnapshotValid_ || cloneSourceTilesPopulated_) && !style_.erase;
+    EsqLive live{};
+    live.cloneOffset = simd_make_float2(cloneOffsetX_, cloneOffsetY_);
+    live.useClone = (useClone && cloneTex_ != nil) ? 1 : 0;
+    live.useWetCol = (colourJitter_ && !style_.erase && !useClone && wetCol_ != nil) ? 1 : 0;
+    live.tileableMode = tileableMode_;
+    return live;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1339,37 +1355,13 @@ bool MetalRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8
     if (id < 0 || alpha == nullptr || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
         return false;
     }
+    // Même réduction que les rendus CPU et GLES (chaque côté borné à part), pour que la pointe ne change pas d'un
+    // rendu à l'autre.
+    pixel_math::BitmapTip reduced = pixel_math::makeBitmapTip(alpha, w, h);
     BitmapTip tip;
-    if (w <= 256 && h <= 256) {
-        tip.w = w;
-        tip.h = h;
-        const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-        tip.alpha.assign(alpha, alpha + count);
-    } else {
-        const double scale = std::min(256.0 / static_cast<double>(w), 256.0 / static_cast<double>(h));
-        tip.w = std::clamp(static_cast<int>(std::lround(static_cast<double>(w) * scale)), 1, 256);
-        tip.h = std::clamp(static_cast<int>(std::lround(static_cast<double>(h) * scale)), 1, 256);
-        tip.alpha.resize(static_cast<std::size_t>(tip.w) * static_cast<std::size_t>(tip.h));
-        for (int dy = 0; dy < tip.h; ++dy) {
-            const int sy0 = static_cast<int>((static_cast<std::int64_t>(dy) * h) / tip.h);
-            const int sy1 = std::max(sy0 + 1, static_cast<int>((static_cast<std::int64_t>(dy + 1) * h + tip.h - 1) / tip.h));
-            for (int dx = 0; dx < tip.w; ++dx) {
-                const int sx0 = static_cast<int>((static_cast<std::int64_t>(dx) * w) / tip.w);
-                const int sx1 = std::max(sx0 + 1, static_cast<int>((static_cast<std::int64_t>(dx + 1) * w + tip.w - 1) / tip.w));
-                std::uint32_t sum = 0;
-                std::uint32_t cnt = 0;
-                for (int sy = sy0; sy < std::min(sy1, h); ++sy) {
-                    const std::size_t rowOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(w);
-                    for (int sx = sx0; sx < std::min(sx1, w); ++sx) {
-                        sum += alpha[rowOff + static_cast<std::size_t>(sx)];
-                        ++cnt;
-                    }
-                }
-                tip.alpha[static_cast<std::size_t>(dy) * static_cast<std::size_t>(tip.w) + static_cast<std::size_t>(dx)] =
-                    static_cast<std::uint8_t>(cnt > 0 ? (sum + cnt / 2u) / cnt : 0u);
-            }
-        }
-    }
+    tip.w = reduced.w;
+    tip.h = reduced.h;
+    tip.alpha = std::move(reduced.alpha);
     @autoreleasepool {
         bitmapTips_[id] = std::move(tip);
     }
@@ -1395,10 +1387,13 @@ void MetalRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params,
     dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
     dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
     strokeSeed_ = seed;
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         @autoreleasepool {
             if (encoding_ == Encoding::Wet && wetPassHasJitter_) {
@@ -1567,6 +1562,8 @@ void MetalRenderBackendImpl::stampWet(const Dab* dabs, int n) {
         u.dualTipShape = dualTipShape_;
         u.dualTipScale = dualTipScale_;
         u.dualTipStrength = dualTipStrength_;
+        u.dualGrain = dualGrain_;
+        u.dualGrainScale = dualGrainScale_;
         u.contourNoise = contourNoise_;
         u.bitmapTipOn = (tipTex != nil) ? 1 : 0;
         u.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
@@ -1642,7 +1639,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
         id<MTLTexture> scratch = (commitScratch_ != nil) ? commitScratch_ : workDst_;
         const int stepX = static_cast<int>(scratch.width);
         const int stepY = static_cast<int>(scratch.height);
-        const bool pigment = !style_.erase && style_.pigment && !useClone;
+        const bool pigment = !style_.erase && (style_.pigment || style_.spectral) && !useClone;
 
         for (int y0 = clipped.y0; y0 < clipped.y1; y0 += stepY) {
             const int subH = std::min(stepY, clipped.y1 - y0);
@@ -1670,6 +1667,7 @@ void MetalRenderBackendImpl::commitWet(const CanvasRect& r) {
                 [enc setTexture:(useJitter ? wetCol_ : dummy_) atIndex:4];
                 if (!pigment) {
                     [enc setTexture:((useClone && cloneTex_ != nil) ? cloneTex_ : dummy_) atIndex:5];
+                    [enc setTexture:paper_ atIndex:6];
                 }
                 [enc setBytes:&u length:sizeof(u) atIndex:0];
                 dispatch(enc, pigment ? commitPigmentPso_ : commitWetPso_, subW, subH);
@@ -1755,6 +1753,8 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     u.contourNoise = contourNoise_;
                     u.dualTipScale = dualTipScale_;
                     u.dualTipStrength = dualTipStrength_;
+                    u.dualGrain = dualGrain_;
+                    u.dualGrainScale = dualGrainScale_;
                     u.dualTipShape = dualTipShape_;
                     u.tipShape = dab.tipShape;
                     u.isElliptical = (dab.aspect < 1.0f) ? 1 : 0;
@@ -1772,6 +1772,7 @@ void MetalRenderBackendImpl::stampClone(const Dab* dabs, int n) {
                     [enc setTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
                     [enc setTexture:active_ atIndex:3];
                     [enc setTexture:(tipTex != nil ? tipTex : dummy_) atIndex:4];
+                    [enc setTexture:paper_ atIndex:5];
                     [enc setBytes:&u length:sizeof(u) atIndex:0];
                     dispatch(enc, stampClonePso_, subW, subH);
                 }
@@ -2393,7 +2394,12 @@ void MetalRenderBackendImpl::dispatchFinalBegin(int stage, id<MTLTexture> out, c
     [enc setTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:4];
     [enc setTexture:out atIndex:5];
     [enc setTexture:(u.maskTarget != 0 ? maskedLayer_ : dummy_) atIndex:6];
+    const EsqLive live = liveUniforms();
+    [enc setTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:7];
+    [enc setTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:8];
+    [enc setTexture:paper_ atIndex:9];
     [enc setBytes:&u length:sizeof(u) atIndex:0];
+    [enc setBytes:&live length:sizeof(live) atIndex:1];
     dispatch(enc, finalBeginPso_, t.w, t.h);
 }
 
@@ -2410,7 +2416,12 @@ void MetalRenderBackendImpl::finalTileBegin(int tx, int ty) {
         return;
     }
     @autoreleasepool {
-        dispatchFinalBegin(0, final_[static_cast<std::size_t>(finalCurrent_)], t);
+        const bool blendActive = activeBlendMode_ != BlendMode::Normal && ensureGroupWork();
+        dispatchFinalBegin(blendActive ? 1 : 0, final_[static_cast<std::size_t>(finalCurrent_)], t);
+        if (blendActive) {
+            dispatchFinalBegin(2, activeSrc_, t);
+            blendIntoTarget(t, activeSrc_, false, nil, 1.0f, activeBlendMode_);
+        }
     }
 }
 
@@ -2965,15 +2976,20 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         }
 
         const bool partial = !dirty.empty() && surfaceValid_;
-        int sx0 = 0, sy0 = 0, sx1 = screenW, sy1 = screenH;
-        if (partial) {
-            const float xs[2] = {static_cast<float>(dirty.x0), static_cast<float>(dirty.x1)};
-            const float ys[2] = {static_cast<float>(dirty.y0), static_cast<float>(dirty.y1)};
+        // Motif raccordable : la feuille et ses voisines, chacune avec son rectangle sale. Sans motif, une seule.
+        const MosaicCopies mosaic = mosaicCopies(tileableMode_, canvasW_, canvasH_);
+        std::array<std::array<float, 9>, 9> copyView{};
+        std::array<MTLScissorRect, 9> sheetBox{};
+        std::array<MTLScissorRect, 9> dirtyBox{};
+        const auto screenBox = [screenW, screenH](const float* m, float left, float top, float right,
+                                                  float bottom) {
+            const float xs[2] = {left, right};
+            const float ys[2] = {top, bottom};
             float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
             for (int iy = 0; iy < 2; ++iy) {
                 for (int ix = 0; ix < 2; ++ix) {
                     float px = 0.0f, py = 0.0f;
-                    transformPoint2D(viewRow, xs[ix], ys[iy], px, py);
+                    transformPoint2D(m, xs[ix], ys[iy], px, py);
                     if (ix == 0 && iy == 0) {
                         minX = maxX = px;
                         minY = maxY = py;
@@ -2986,14 +3002,37 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
                 }
             }
             // Marge de 2 px : évite une frange de filtrage au bord d'une zone effacée (clearWet).
-            sx0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
-            sy0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
-            sx1 = std::min(screenW, static_cast<int>(std::ceil(maxX)) + 2);
-            sy1 = std::min(screenH, static_cast<int>(std::ceil(maxY)) + 2);
-            if (sx0 >= sx1 || sy0 >= sy1) {
-                return;
-            }
+            const int x0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
+            const int y0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
+            const int x1 = std::min(screenW, static_cast<int>(std::ceil(maxX)) + 2);
+            const int y1 = std::min(screenH, static_cast<int>(std::ceil(maxY)) + 2);
+            return MTLScissorRect{static_cast<NSUInteger>(x0), static_cast<NSUInteger>(y0),
+                                  static_cast<NSUInteger>(std::max(0, x1 - x0)),
+                                  static_cast<NSUInteger>(std::max(0, y1 - y0))};
+        };
+        const auto empty = [](const MTLScissorRect& r) { return r.width == 0 || r.height == 0; };
+        const auto overlaps = [](const MTLScissorRect& a, const MTLScissorRect& b) {
+            return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        };
+        bool anyBox = false;
+        for (int c = 0; c < mosaic.count; ++c) {
+            const auto k = static_cast<std::size_t>(c);
+            const auto [dx, dy] = mosaic.offsets[k];
+            mosaicView(viewRow, dx, dy, copyView[k].data());
+            sheetBox[k] = screenBox(copyView[k].data(), 0.0f, 0.0f, static_cast<float>(canvasW_),
+                                    static_cast<float>(canvasH_));
+            dirtyBox[k] = partial
+                              ? screenBox(copyView[k].data(), static_cast<float>(dirty.x0),
+                                          static_cast<float>(dirty.y0), static_cast<float>(dirty.x1),
+                                          static_cast<float>(dirty.y1))
+                              : MTLScissorRect{0, 0, static_cast<NSUInteger>(screenW),
+                                               static_cast<NSUInteger>(screenH)};
+            anyBox = anyBox || !empty(dirtyBox[k]);
         }
+        if (!anyBox) {
+            return;
+        }
+        const int regions = partial ? mosaic.count : 1;
 
         float wsColor[3]{};
         unpackColorRgb(options_.workspaceColor, wsColor);
@@ -3065,7 +3104,9 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         u.activeClipped = activeClipped_ ? 1 : 0;
         u.hasClipBase = clipBase_ != nil ? 1 : 0;
         u.finalMode = finalMode_ ? 1 : 0;
+        u.activeBlendMode = static_cast<int>(activeBlendMode_);
         u.grayscale = options_.grayscale ? 1 : 0;
+        u.negative = options_.negative ? 1 : 0;
         u.gridType = static_cast<int>(options_.grid);
         u.hasSel = selectionOn() ? 1 : 0;
         u.hasLift = drawLift ? 1 : 0;
@@ -3082,20 +3123,31 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         passDesc_.colorAttachments[0].clearColor = MTLClearColorMake(wsColor[0], wsColor[1], wsColor[2], 1.0);
         id<MTLRenderCommandEncoder> enc = [commandBuffer() renderCommandEncoderWithDescriptor:passDesc_];
 
-        // 1. Fond de l'espace de travail (déjà posé par l'effacement quand toute la surface est recomposée).
+        // 1. Fond de l'espace de travail (déjà posé par l'effacement quand toute la surface est recomposée). Tous les
+        //    fonds avant la première feuille : deux régions voisines peuvent se recouvrir.
         if (partial) {
-            const MTLScissorRect scissor = {static_cast<NSUInteger>(sx0), static_cast<NSUInteger>(sy0),
-                                            static_cast<NSUInteger>(sx1 - sx0), static_cast<NSUInteger>(sy1 - sy0)};
-            [enc setScissorRect:scissor];
             const simd_float4 fill = simd_make_float4(wsColor[0], wsColor[1], wsColor[2], 1.0f);
             [enc setRenderPipelineState:fillPso_];
             [enc setFragmentBytes:&fill length:sizeof(fill) atIndex:0];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            for (int r = 0; r < regions; ++r) {
+                const MTLScissorRect region = dirtyBox[static_cast<std::size_t>(r)];
+                if (!empty(region)) {
+                    [enc setScissorRect:region];
+                    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                }
+            }
         }
+
+        const auto setCopyView = [&](std::size_t k, NSUInteger index) {
+            const float* m = copyView[k].data();
+            vu.view.columns[0] = simd_make_float3(m[0], m[3], m[6]);
+            vu.view.columns[1] = simd_make_float3(m[1], m[4], m[7]);
+            vu.view.columns[2] = simd_make_float3(m[2], m[5], m[8]);
+            [enc setVertexBytes:&vu length:sizeof(vu) atIndex:index];
+        };
 
         // 2. Feuille papier + below + active (+ wet, écrêtage) + above (ou above seul en mode final) + grille.
         [enc setRenderPipelineState:presentCanvasPso_];
-        [enc setVertexBytes:&vu length:sizeof(vu) atIndex:0];
         [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
         [enc setFragmentSamplerState:canvasSampler atIndex:0];
         [enc setFragmentTexture:below_ atIndex:0];
@@ -3108,7 +3160,25 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
         [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:7];
         [enc setFragmentTexture:(drawVeil ? veil_ : dummy_) atIndex:8];
         [enc setFragmentTexture:(presentMaskTarget ? maskedLayer_ : dummy_) atIndex:9];
-        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+        const EsqLive live = liveUniforms();
+        [enc setFragmentTexture:(live.useWetCol != 0 ? wetCol_ : dummy_) atIndex:10];
+        [enc setFragmentTexture:(live.useClone != 0 ? cloneTex_ : dummy_) atIndex:11];
+        [enc setFragmentBytes:&live length:sizeof(live) atIndex:1];
+        for (int r = 0; r < regions; ++r) {
+            const MTLScissorRect region = dirtyBox[static_cast<std::size_t>(r)];
+            if (empty(region)) {
+                continue;
+            }
+            [enc setScissorRect:region];
+            for (int c = 0; c < mosaic.count; ++c) {
+                const auto k = static_cast<std::size_t>(c);
+                if (mosaic.count > 1 && !overlaps(region, sheetBox[k])) {
+                    continue;
+                }
+                setCopyView(k, 0);
+                [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+            }
+        }
 
         // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).
         if (drawDabs && dabs.ptr != nullptr && drawDabCount > 0) {
@@ -3117,11 +3187,15 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.color = simd_make_float4(color[0], color[1], color[2], 1.0f);
             du.canvasSize = vu.canvasSize;
             du.hardness = style_.hardness;
-            du.opacity = screenStrokeOpacity;
+            const bool lift = style_.erase && style_.grainLift;
+            du.opacity = lift ? std::clamp(style_.opacity, 0.0f, 1.0f) : screenStrokeOpacity;
+            du.grainLift = lift ? activeOpacity_ : -1.0f;
             du.grainStrength = std::max(0.0f, style_.grainStrength);
             du.contourNoise = contourNoise_;
             du.dualTipScale = dualTipScale_;
             du.dualTipStrength = dualTipStrength_;
+            du.dualGrain = dualGrain_;
+            du.dualGrainScale = dualGrainScale_;
             du.dualTipShape = dualTipShape_;
             du.bitmapTipOn = (tipTex != nil) ? 1 : 0;
             du.strokeSeed16 = static_cast<unsigned int>(strokeSeed_ & 0xFFFFu);
@@ -3129,20 +3203,30 @@ void MetalRenderBackendImpl::present(const float view[9], const CanvasRect& dirt
             du.activeClipped = activeClipped_ ? 1 : 0;
             du.hasClipBase = clipBase_ != nil ? 1 : 0;
             du.grayscale = options_.grayscale ? 1 : 0;
+            du.negative = options_.negative ? 1 : 0;
 
             [enc setRenderPipelineState:presentDabsPso_];
             [enc setVertexBuffer:dabs.buffer offset:dabs.offset atIndex:0];
-            [enc setVertexBytes:&vu length:sizeof(vu) atIndex:1];
             [enc setFragmentBytes:&du length:sizeof(du) atIndex:0];
             [enc setFragmentSamplerState:canvasSampler atIndex:0];
             [enc setFragmentTexture:paper_ atIndex:0];
             [enc setFragmentTexture:(clipBase_ != nil ? clipBase_ : dummy_) atIndex:1];
             [enc setFragmentTexture:(selectionOn() ? sel_ : dummy_) atIndex:2];
             [enc setFragmentTexture:(tipTex != nil ? tipTex : dummy_) atIndex:3];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
-                    vertexStart:0
-                    vertexCount:4
-                  instanceCount:static_cast<NSUInteger>(drawDabCount)];
+            // Une passe par feuille, limitée à sa région : chaque pixel d'une feuille ne les mélange qu'une fois.
+            for (int c = 0; c < mosaic.count; ++c) {
+                const auto k = static_cast<std::size_t>(c);
+                const MTLScissorRect region = dirtyBox[k];
+                if (empty(region) || (mosaic.count > 1 && !overlaps(region, sheetBox[k]))) {
+                    continue;
+                }
+                [enc setScissorRect:region];
+                setCopyView(k, 1);
+                [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip
+                        vertexStart:0
+                        vertexCount:4
+                      instanceCount:static_cast<NSUInteger>(drawDabCount)];
+            }
         }
         [enc endEncoding];
         surfaceValid_ = true;

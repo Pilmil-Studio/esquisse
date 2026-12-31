@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Gumka</string>
+    <string name="aids_vector_eraser_hint">Dotknij linii, aby zetrzeć ją do przecięć</string>
+    <string name="aids_vector_erased">Fragment usunięty</string>
+    <string name="aids_vector_color">Kolor</string>
+    <string name="aids_vector_point_add">Punkt +</string>
+    <string name="aids_vector_point_remove">Punkt −</string>
+    <string name="aids_vector_simplify">Uprość</string>
+    <string name="aids_comic_title">Plansze komiksowe</string>
+    <string name="aids_comic_show">Układ kadrów</string>
+    <string name="aids_comic_cols">Kolumny</string>
+    <string name="aids_comic_rows">Rzędy</string>
+    <string name="aids_comic_bleed">Spad</string>
+    <string name="aids_comic_gutter">Odstęp</string>
+    <string name="aids_comic_manga">Kolejność manga</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Cieniowanie</string>
+    <string name="aids_shadow_light">Światło</string>
+    <string name="aids_shadow_distance">Zasięg</string>
+    <string name="aids_shadow_apply">Cieniuj</string>
+    <string name="aids_shadow_done">Dodano warstwę cienia</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Zapis procesu</string>
+    <string name="aids_book_export">Eksportuj</string>
+    <string name="aids_book_palette">Paleta</string>
+    <string name="aids_book_step">Etap %1$d</string>
+    <string name="aids_book_done">Zapisano zapis procesu</string>
+    <string name="aids_vector_too_dense">Zbyt wiele linii dla gumki do przecięć</string>
+    <string name="aids_vector_eraser_incomplete">Niektórych zbyt gęstych linii nie przecięto</string>
+</resources>

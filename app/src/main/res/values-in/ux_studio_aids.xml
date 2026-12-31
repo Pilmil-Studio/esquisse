@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">Hapus</string>
+    <string name="aids_vector_eraser_hint">Ketuk garis untuk menghapusnya sampai titik potong</string>
+    <string name="aids_vector_erased">Bagian dihapus</string>
+    <string name="aids_vector_color">Warna</string>
+    <string name="aids_vector_point_add">Titik +</string>
+    <string name="aids_vector_point_remove">Titik −</string>
+    <string name="aids_vector_simplify">Sederhanakan</string>
+    <string name="aids_comic_title">Halaman komik</string>
+    <string name="aids_comic_show">Panel</string>
+    <string name="aids_comic_cols">Kolom</string>
+    <string name="aids_comic_rows">Baris</string>
+    <string name="aids_comic_bleed">Bleed</string>
+    <string name="aids_comic_gutter">Jarak panel</string>
+    <string name="aids_comic_manga">Urutan manga</string>
+    <string name="aids_mm">%1$d mm</string>
+    <string name="aids_shadow_title">Bayangan</string>
+    <string name="aids_shadow_light">Cahaya</string>
+    <string name="aids_shadow_distance">Jangkauan</string>
+    <string name="aids_shadow_apply">Arsir</string>
+    <string name="aids_shadow_done">Lapisan bayangan ditambahkan</string>
+    <string name="aids_px">%1$d px</string>
+    <string name="aids_book_title">Buku proses</string>
+    <string name="aids_book_export">Ekspor</string>
+    <string name="aids_book_palette">Palet</string>
+    <string name="aids_book_step">Langkah %1$d</string>
+    <string name="aids_book_done">Buku proses disimpan</string>
+    <string name="aids_vector_too_dense">Terlalu banyak garis untuk penghapus titik potong</string>
+    <string name="aids_vector_eraser_incomplete">Beberapa garis terlalu padat untuk dipotong</string>
+</resources>

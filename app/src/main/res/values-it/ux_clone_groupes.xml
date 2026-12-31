@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">Origine del clone</string>
+    <string name="fb_group_locked">Gruppo bloccato</string>
+    <string name="fb_group_unlocked">Gruppo sbloccato</string>
+    <string name="fb_layer_locked_by_group">Bloccato dal suo gruppo.</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_gabarits_title">Modelli</string>
+    <string name="ux_gabarits_name">Nome del modello</string>
+    <string name="ux_gabarits_save">Salva</string>
+    <string name="ux_gabarits_empty">Nessun modello salvato.</string>
+    <string name="ux_gabarits_apply">Applica</string>
+    <string name="ux_gabarits_apply_cd">Applica %1$s</string>
+    <string name="ux_gabarits_delete">Elimina</string>
+    <string name="ux_gabarits_delete_cd">Elimina %1$s</string>
+    <string name="ux_gabarits_delete_title">Eliminare il modello?</string>
+    <string name="ux_gabarits_cancel">Annulla</string>
+    <string name="ux_gabarits_limit_canvas">Tela troppo grande per questo dispositivo.</string>
+    <string name="ux_gabarits_limit_layers">Troppi livelli per questo dispositivo.</string>
+    <plurals name="ux_gabarits_layers">
+        <item quantity="one">%d livello</item>
+        <item quantity="other">%d livelli</item>
+    </plurals>
+</resources>

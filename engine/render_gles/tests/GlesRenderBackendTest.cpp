@@ -17,6 +17,7 @@
 
 #include "GlesRenderBackend.hpp"
 #include "../../tests/doc/test_temp_dir.hpp"
+#include "core/Effects.hpp"
 #include "core/Engine.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "render_cpu/PixelMath.hpp"
@@ -3056,6 +3057,46 @@ TEST_F(GlesParityTest, BitmapTipsMatchCpuIncludingDownsampledAndDegenerateSizes)
     expectActiveNear(kCommitTolerance, "Pointe inconnue");
 }
 
+// Expérimentation « mipmaps des pointes » : sans effet sur une pointe pleine, visible sur une trame réduite.
+TEST_F(GlesParityTest, TipMipmapsOnlyChangeTexturedTips) {
+    const std::vector<std::uint8_t> full(256u * 256u, 255);
+    std::vector<std::uint8_t> checker(256u * 256u, 0);
+    for (std::size_t i = 0; i < checker.size(); ++i) {
+        checker[i] = (((i % 256u) / 3u + (i / 256u) / 3u) % 2u) != 0u ? 255 : 0;
+    }
+    both([&](RenderBackend& b) {
+        ASSERT_TRUE(b.registerBitmapTip(0, full.data(), 256, 256));
+        ASSERT_TRUE(b.registerBitmapTip(1, checker.data(), 256, 256));
+    });
+    open(256, 256);
+    const auto paint = [&](int id) {
+        clearActive();
+        BrushParams p{};
+        p.bitmapTipId = id;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 1u); });
+        stroke(parityStyle(), parityPath(4, 60.0f, 90.0f, 40.0f, 20.0f, 8.0f));
+    };
+    gles_->setTipMipmaps(true);
+    paint(0);
+    expectActiveNear(kCommitTolerance, "Pointe pleine avec mipmaps");
+    paint(1);
+    int differing = 0;
+    for (int ty = 0; ty < tilesY(); ++ty) {
+        for (int tx = 0; tx < tilesX(); ++tx) {
+            const auto got = readTileBlocking(tx, ty);
+            const auto ref = extractCpuTile(cpu_, tx, ty);
+            for (std::size_t i = 3; i < got.size(); i += 4u) {
+                differing += std::abs(static_cast<int>(got[i]) - static_cast<int>(ref[i])) > kCommitTolerance ? 1 : 0;
+            }
+        }
+    }
+    EXPECT_GT(differing, 0) << "une trame 256 px réduite à 16 px doit être filtrée par les mipmaps";
+    clearActive();
+    gles_->setTipMipmaps(false);
+    paint(1);
+    expectActiveNear(kCommitTolerance, "Retour sans mipmaps");
+}
+
 TEST_F(GlesParityTest, ManyTipsAreEvictedReplacedAndSurviveAContextLoss) {
     open(256, 256);
     const auto paintAll = [&](const std::string& label) {
@@ -3111,6 +3152,21 @@ TEST_F(GlesParityTest, DualTipAndContourNoiseMatchCpu) {
                                  parityPath(6, 60.0f, 210.0f, 30.0f, 4.0f, 24.0f, 0.7f, 0.5f), kCommitTolerance, label + " aplati");
             }
         }
+    }
+}
+
+TEST_F(GlesParityTest, DualTipGrainMatchesCpu) {
+    open(300, 200);
+    for (const float scale : {0.5f, 1.0f, 3.0f}) {
+        clearActive();
+        BrushParams p{};
+        p.dualTipShape = 0;
+        p.dualTipStrength = 0.9f;
+        p.dualGrain = 1.0f;
+        p.dualGrainScale = scale;
+        both([&](RenderBackend& b) { b.setExtendedBrushDynamics(p, 7u); });
+        strokeAndCompare(parityStyle(), parityPath(8, 40.0f, 60.0f, 30.0f, 10.0f, 30.0f), kCommitTolerance,
+                         "Grain de seconde pointe x" + std::to_string(scale));
     }
 }
 
@@ -3687,3 +3743,256 @@ TEST_F(GlesEngineParityTest, FeatheredSelectionVeilFollowsAMeshWarp) {
 
 } // namespace
 } // namespace esquisse
+
+namespace esquisse {
+namespace {
+
+// Calque actif en Produit : l'écran doit montrer ce que l'export montrera, trait en cours compris.
+TEST_F(GlesRenderBackendTest, ActiveLayerBlendModeIsShownOnScreen) {
+    constexpr int size = 256;
+    es_config cfg{};
+    cfg.canvas_w = size;
+    cfg.canvas_h = size;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    cfg.dp_per_px = 1.5f;
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(size, size));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, size, size);
+
+    // 0 : pile plate, rien au-dessus ; 1 : calque Normal au-dessus ; 2 : calque actif dans un groupe isolé ;
+    // 3 : réglage au-dessus.
+    for (int variant = 0; variant < 4; ++variant) {
+        CpuRenderBackend cpu;
+        cpu.setScreenSize(size, size);
+        test::TempDir cpuDir;
+        test::TempDir gpuDir;
+        es_engine* engines[2] = {es_engine_create(&cfg, &cpu), es_engine_create(&cfg, gles_.get())};
+        const char* dirs[2] = {cpuDir.path().c_str(), gpuDir.path().c_str()};
+        for (int k = 0; k < 2; ++k) {
+            es_engine* e = engines[k];
+            ASSERT_NE(e, nullptr);
+            ASSERT_EQ(es_gl_init(e), ES_OK);
+            ASSERT_EQ(es_doc_open(e, dirs[k]), ES_OK);
+            ASSERT_EQ(es_fill(e, 10.f, 10.f, 0xFF808080u, 0.f, 0, 0), ES_OK);
+            const int upper = es_layer_add(e, 1);
+            ASSERT_GT(upper, 1);
+            ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+            ASSERT_EQ(es_layer_set_props(e, upper, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+            if (variant == 1) {
+                ASSERT_GT(es_layer_add(e, 2), upper);
+                ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+            } else if (variant == 2) {
+                const std::int32_t ids[1] = {upper};
+                ASSERT_GT(es_group_wrap(e, ids, 1), 0);
+                ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+            } else if (variant == 3) {
+                // Réglage identité : il impose la composition depuis le magasin sans changer les couleurs.
+                const es_adjust_v2 adjust = makeDefaultAdjustV2();
+                ASSERT_GT(es_adjust_layer_add(e, 0, 2, &adjust), 0);
+                ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+            }
+        }
+
+        const auto check = [&](const char* step) {
+            es_render_full(engines[0], identity);
+            es_render_full(engines[1], identity);
+            const auto gl = target.readTopDown();
+            const std::size_t at = (80u * size + 80u) * 4u;
+            // Gris 128 × (192, 64, 32).
+            const int expected[3] = {96, 32, 16};
+            for (int c = 0; c < 3; ++c) {
+                EXPECT_NEAR(cpu.screen()[at + c], expected[c], 2) << "CPU v" << variant << ' ' << step << " c" << c;
+                EXPECT_NEAR(gl[at + c], expected[c], 2) << "GLES v" << variant << ' ' << step << " c" << c;
+            }
+            expectTilesNear(gl, cpu.screen(), 3, step);
+        };
+
+        es_raw_sample s{};
+        s.sy = 80.f;
+        s.pressure = 0.7f;
+        for (es_engine* e : engines) {
+            s.sx = 60.f;
+            s.t_ms = 0.0;
+            ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 18.f, 0xFFC04020u, 1.f, 7u, identity, &s), ES_OK);
+            for (int i = 1; i <= 3; ++i) {
+                s.sx = 60.f + 20.f * static_cast<float>(i);
+                s.t_ms = 20.0 * i;
+                ASSERT_EQ(es_stroke_add(e, &s, 1), ES_OK);
+            }
+            es_render_front(e, identity, nullptr, 0);
+        }
+        check("trait en cours");
+
+        for (es_engine* e : engines) ASSERT_EQ(es_stroke_end(e), ES_OK);
+        check("trait fini");
+
+        for (es_engine* e : engines) {
+            ASSERT_EQ(es_doc_close(e), ES_OK);
+            es_engine_destroy(e);
+        }
+    }
+}
+
+}  // namespace
+}  // namespace esquisse
+
+namespace esquisse {
+namespace {
+
+// Transformation sur un calque Produit sous un calque opaque : le contenu soulevé reste sous ce calque.
+TEST_F(GlesRenderBackendTest, LiftedBlendedLayerStaysUnderUpperLayer) {
+    constexpr int size = 256;
+    es_config cfg{};
+    cfg.canvas_w = size;
+    cfg.canvas_h = size;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    cfg.dp_per_px = 1.5f;
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const float move[6] = {1, 0, 0, 1, 10, 0};
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(size, size));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, size, size);
+
+    for (const bool covered : {true, false}) {
+        CpuRenderBackend cpu;
+        cpu.setScreenSize(size, size);
+        test::TempDir cpuDir;
+        test::TempDir gpuDir;
+        es_engine* engines[2] = {es_engine_create(&cfg, &cpu), es_engine_create(&cfg, gles_.get())};
+        const char* dirs[2] = {cpuDir.path().c_str(), gpuDir.path().c_str()};
+        for (int k = 0; k < 2; ++k) {
+            es_engine* e = engines[k];
+            ASSERT_EQ(es_gl_init(e), ES_OK);
+            ASSERT_EQ(es_doc_open(e, dirs[k]), ES_OK);
+            ASSERT_EQ(es_fill(e, 10.f, 10.f, 0xFF808080u, 0.f, 0, 0), ES_OK);
+            const int red = es_layer_add(e, 1);
+            ASSERT_EQ(es_layer_set_active(e, red), ES_OK);
+            ASSERT_EQ(es_fill(e, 10.f, 10.f, 0xFFFF0000u, 0.f, 0, 0), ES_OK);
+            ASSERT_EQ(es_layer_set_props(e, red, 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+            const int top = es_layer_add(e, 2);
+            if (covered) {
+                ASSERT_EQ(es_layer_set_active(e, top), ES_OK);
+                ASSERT_EQ(es_fill(e, 10.f, 10.f, 0xFF0000FFu, 0.f, 0, 0), ES_OK);
+            }
+            ASSERT_EQ(es_layer_set_active(e, red), ES_OK);
+        }
+        // Découvert : rouge × gris 128.
+        const int expected[3] = {covered ? 0 : 128, 0, covered ? 255 : 0};
+        const auto check = [&](const char* step) {
+            es_render_full(engines[0], identity);
+            es_render_full(engines[1], identity);
+            const auto gl = target.readTopDown();
+            const std::size_t at = (80u * size + 80u) * 4u;
+            for (int c = 0; c < 3; ++c) {
+                EXPECT_NEAR(cpu.screen()[at + c], expected[c], 2) << "CPU " << covered << ' ' << step << " c" << c;
+                EXPECT_NEAR(gl[at + c], expected[c], 2) << "GLES " << covered << ' ' << step << " c" << c;
+            }
+        };
+        check("avant");
+        for (es_engine* e : engines) {
+            ASSERT_EQ(es_transform_begin(e), ES_OK);
+            ASSERT_EQ(es_transform_update(e, move), ES_OK);
+        }
+        check("pendant");
+        for (es_engine* e : engines) ASSERT_EQ(es_transform_cancel(e), ES_OK);
+        check("après");
+        for (es_engine* e : engines) {
+            ASSERT_EQ(es_doc_close(e), ES_OK);
+            es_engine_destroy(e);
+        }
+    }
+}
+
+// L'écran direct doit valoir le mode final (composé à la résolution de la toile, comme l'export) pour chaque mode,
+// y compris après réouverture du document.
+TEST_F(GlesRenderBackendTest, DirectActiveBlendMatchesFinalModeForEveryMode) {
+    constexpr int size = 256;
+    es_config cfg{};
+    cfg.canvas_w = size;
+    cfg.canvas_h = size;
+    cfg.budget_bytes = 24u * 1024u * 1024u;
+    cfg.dp_per_px = 1.5f;
+    const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    OffscreenTarget target;
+    ASSERT_TRUE(target.create(size, size));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    glViewport(0, 0, size, size);
+
+    CpuRenderBackend cpu;
+    cpu.setScreenSize(size, size);
+    test::TempDir cpuDir;
+    test::TempDir gpuDir;
+    es_engine* engines[2] = {es_engine_create(&cfg, &cpu), es_engine_create(&cfg, gles_.get())};
+    const char* dirs[2] = {cpuDir.path().c_str(), gpuDir.path().c_str()};
+    const auto drag = [&](es_engine* e, float y, std::uint32_t argb) {
+        es_raw_sample s{};
+        s.sx = 30.f;
+        s.sy = y;
+        s.pressure = 0.7f;
+        ASSERT_EQ(es_stroke_begin(e, ES_BRUSH_MARKER, 30.f, argb, 0.7f, 3u, identity, &s), ES_OK);
+        for (int i = 1; i <= 4; ++i) {
+            s.sx = 30.f + 45.f * static_cast<float>(i);
+            s.t_ms = 20.0 * i;
+            ASSERT_EQ(es_stroke_add(e, &s, 1), ES_OK);
+        }
+        ASSERT_EQ(es_stroke_end(e), ES_OK);
+    };
+    int upper = 0;
+    for (int k = 0; k < 2; ++k) {
+        es_engine* e = engines[k];
+        ASSERT_EQ(es_gl_init(e), ES_OK);
+        ASSERT_EQ(es_doc_open(e, dirs[k]), ES_OK);
+        drag(e, 70.f, 0xFF40C0E0u);
+        drag(e, 160.f, 0xFFE0E020u);
+        upper = es_layer_add(e, 1);
+        ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+        drag(e, 90.f, 0xFFC04080u);
+        drag(e, 150.f, 0xFF208060u);
+    }
+    for (int mode = ES_BLEND_NORMAL; mode <= ES_BLEND_LUMINOSITY; ++mode) {
+        SCOPED_TRACE(mode);
+        for (es_engine* e : engines) {
+            ASSERT_EQ(es_layer_set_props(e, upper, 0.8f, mode, 1, 0, 0), ES_OK);
+            es_render_full(e, identity);
+        }
+        const std::vector<std::uint8_t> directCpu = cpu.screen();
+        const auto directGl = target.readTopDown();
+        // Arrondis propres à chaque rendu, amplifiés par Densité couleur + ; le mode final a le même écart.
+        expectTilesNear(directGl, directCpu, 8, "direct CPU/GLES");
+
+        // Un calque vide en Produit au-dessus impose le mode final sans rien changer à l'image.
+        int empty[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            es_engine* e = engines[k];
+            empty[k] = es_layer_add(e, 2);
+            ASSERT_EQ(es_layer_set_props(e, empty[k], 1.0f, ES_BLEND_MULTIPLY, 1, 0, 0), ES_OK);
+            ASSERT_EQ(es_layer_set_active(e, upper), ES_OK);
+            es_render_full(e, identity);
+        }
+        expectTilesNear(directCpu, cpu.screen(), 2, "direct/final CPU");
+        expectTilesNear(directGl, target.readTopDown(), 2, "direct/final GLES");
+        for (int k = 0; k < 2; ++k) ASSERT_EQ(es_layer_remove(engines[k], empty[k]), ES_OK);
+    }
+
+    // Réouverture : le mode est repris sans changement de propriétés.
+    es_render_full(engines[1], identity);
+    const auto before = target.readTopDown();
+    ASSERT_EQ(es_doc_close(engines[1]), ES_OK);
+    ASSERT_EQ(es_doc_open(engines[1], dirs[1]), ES_OK);
+    es_render_full(engines[1], identity);
+    expectTilesNear(target.readTopDown(), before, 1, "réouverture");
+
+    for (es_engine* e : engines) {
+        ASSERT_EQ(es_doc_close(e), ES_OK);
+        es_engine_destroy(e);
+    }
+}
+
+}  // namespace
+}  // namespace esquisse

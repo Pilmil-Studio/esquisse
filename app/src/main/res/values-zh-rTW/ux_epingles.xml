@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">置頂</string>
+    <string name="ux_epingles_unpin">取消置頂</string>
+    <string name="ux_epingles_badge">已置頂</string>
+    <string name="ux_epingles_pin_cd">置頂%1$s</string>
+    <string name="ux_epingles_unpin_cd">取消置頂%1$s</string>
+</resources>

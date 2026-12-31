@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">남길 불투명도</string>
+    <string name="stroke_keep_none">없음</string>
+    <string name="stroke_remove">삭제</string>
+    <string name="stroke_fade">옅게</string>
+    <string name="stroke_alpha_locked">이 레이어는 알파가 잠겨 있어 투명도가 바뀌게 됩니다.</string>
+    <string name="fb_step_faded_fmt">%1$d단계의 획을 옅게 했습니다</string>
+    <string name="variant_name_title">새 변형본</string>
+    <string name="variant_name_label">이름</string>
+    <string name="variant_name_create">만들기</string>
+    <string name="variants_compare_explain">비교는 다른 버전을 화면에서만 반투명하게 겹쳐 보여 줍니다. 아무것도 바뀌지 않습니다.</string>
+    <string name="variants_size_total_fmt">모든 버전: %1$s</string>
+</resources>

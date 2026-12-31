@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">스튜디오 거울</string>
     <string name="innov_mirror_bw">지각적 흑백</string>
     <string name="innov_mirror_flip">빠른 좌우 반전</string>
+    <string name="innov_mirror_negative">색상 반전</string>
     <string name="innov_mirror_grid_none">비율 격자 없음</string>
     <string name="innov_mirror_grid_thirds">삼분할 법칙</string>
     <string name="innov_mirror_grid_golden">황금비</string>

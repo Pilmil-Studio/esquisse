@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Behaltene Deckkraft</string>
+    <string name="stroke_keep_none">Keine</string>
+    <string name="stroke_remove">Entfernen</string>
+    <string name="stroke_fade">Abschwächen</string>
+    <string name="stroke_alpha_locked">Das Alpha dieser Ebene ist gesperrt: Ihre Transparenz würde sich ändern.</string>
+    <string name="fb_step_faded_fmt">Strich aus Schritt %1$d abgeschwächt</string>
+    <string name="variant_name_title">Neue Variante</string>
+    <string name="variant_name_label">Name</string>
+    <string name="variant_name_create">Erstellen</string>
+    <string name="variants_compare_explain">Vergleichen legt die andere Version durchscheinend über diese, nur auf dem Bildschirm. Nichts wird geändert.</string>
+    <string name="variants_size_total_fmt">Alle Versionen: %1$s</string>
+</resources>

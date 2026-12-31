@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Recolor</string>
+    <string name="restyle_size">Resize</string>
+    <string name="restyle_done_fmt">Variant created. Operations recalculated: %1$d</string>
+    <string name="restyle_not_stroke">This step is not a stroke.</string>
+    <string name="restyle_frozen">A later removal or layer copy keeps the old stroke.</string>
+</resources>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.semantics.heading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,17 +50,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.LinkableLayer
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.VariantNode
+import fr.pilmil.esquisse.library.sheetDiskBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -86,8 +91,16 @@ fun VariantsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onBoardExport: ((java.io.File) -> Unit)? = null,
+    onRenderPreview: (suspend (FeuilletEntry) -> Bitmap?)? = null,
+    onLoadLayers: (suspend (FeuilletEntry) -> List<LinkableLayer>)? = null,
+    onTransferLayer: ((FeuilletEntry, LinkableLayer, String) -> Unit)? = null,
 ) {
     val thumbs = remember { mutableStateMapOf<String, Bitmap>() }
+    val sizes = remember { mutableStateMapOf<String, Long>() }
+    val context = LocalContext.current
+    LaunchedEffect(tree) {
+        for (node in tree) sizes[node.entry.meta.id] = withContext(Dispatchers.IO) { sheetDiskBytes(node.entry.dir) }
+    }
     LaunchedEffect(tree) {
         for (node in tree) {
             val id = node.entry.meta.id
@@ -107,9 +120,36 @@ fun VariantsPanel(
     var adopting by remember { mutableStateOf<FeuilletEntry?>(null) }
     val byId = remember(tree) { tree.associate { it.entry.meta.id to it.entry } }
     var boardOpen by remember { mutableStateOf(false) }
+    var sideBySideOpen by remember { mutableStateOf(false) }
+    var transferSource by remember { mutableStateOf<FeuilletEntry?>(null) }
     val root = tree.firstOrNull()?.entry
     if (boardOpen && root != null && onBoardExport != null) {
         VariantBoardDialog(root, tree.map { it.entry }, onBoardExport) { boardOpen = false }
+    }
+    if (sideBySideOpen && tree.size > 1) {
+        VariantSideBySideDialog(
+            variants = tree.map { it.entry },
+            currentId = currentId,
+            onDismiss = { sideBySideOpen = false },
+            onRenderPreview = onRenderPreview,
+            onLoadLayers = onLoadLayers,
+            onTransferLayer = onTransferLayer,
+        )
+    }
+    transferSource?.let { src ->
+        if (onLoadLayers != null && onTransferLayer != null) {
+            val label = branchLabel(src)
+            VariantTransferLayerDialog(
+                source = src,
+                branchName = label,
+                onLoadLayers = onLoadLayers,
+                onPick = { layer ->
+                    transferSource = null
+                    onTransferLayer(src, layer, label)
+                },
+                onDismiss = { transferSource = null },
+            )
+        }
     }
 
 
@@ -130,6 +170,9 @@ fun VariantsPanel(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 )
+                if (tree.size > 1) {
+                    AtelierChip(stringResource(R.string.variants_side_by_side), sideBySideOpen, onClick = { sideBySideOpen = true })
+                }
                 if (onBoardExport != null && tree.size > 1) {
                     AtelierChip(stringResource(R.string.variant_board), boardOpen, onClick = { boardOpen = true })
                 }
@@ -140,6 +183,22 @@ fun VariantsPanel(
                 color = EsquisseColors.StudioMutedLight,
                 fontSize = 12.sp,
             )
+            if (tree.size > 1) {
+                Text(
+                    stringResource(R.string.variants_compare_explain),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontSize = 12.sp,
+                )
+            }
+            if (sizes.isNotEmpty()) {
+                val total = Formatter.formatShortFileSize(context, tree.sumOf { sizes[it.entry.meta.id] ?: 0L })
+                Text(
+                    stringResource(R.string.variants_size_total_fmt, total),
+                    color = EsquisseColors.StudioMutedLight,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                )
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
@@ -170,6 +229,7 @@ fun VariantsPanel(
                             node = node,
                             parentTitle = parentTitle,
                             thumb = thumbs[e.meta.id],
+                            diskSize = sizes[e.meta.id]?.let { Formatter.formatShortFileSize(context, it) },
                             isCurrent = isCurrent,
                             onOpen = { if (!isCurrent) actions.onOpen(e) },
                         )
@@ -194,6 +254,9 @@ fun VariantsPanel(
                         ) {
                             AtelierChip(stringResource(R.string.variants_open), false) { actions.onOpen(e) }
                             AtelierChip(stringResource(R.string.variants_compare), false) { actions.onTrace(e) }
+                            if (onLoadLayers != null && onTransferLayer != null) {
+                                AtelierChip(stringResource(R.string.variants_transfer_layer), false) { transferSource = e }
+                            }
                             if (e.meta.isVariant) {
                                 AtelierChip(stringResource(R.string.variants_delete), false) { deleting = e }
                             }
@@ -252,6 +315,7 @@ private fun VariantRow(
     node: VariantNode,
     parentTitle: String?,
     thumb: Bitmap?,
+    diskSize: String?,
     isCurrent: Boolean,
     onOpen: () -> Unit,
 ) {
@@ -308,6 +372,9 @@ private fun VariantRow(
                 else -> stringResource(R.string.variants_main_line)
             }
             Text(sub, color = EsquisseColors.StudioMutedLight, fontSize = 12.sp, maxLines = 2)
+            diskSize?.let {
+                Text(it, color = EsquisseColors.StudioMutedLight, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            }
         }
     }
 }

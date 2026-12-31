@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "GlesShaders.hpp"
+#include "core/Mosaic.hpp"
 #include "render_cpu/PixelMath.hpp"
 #include "tiles/TileConstants.hpp"
 
@@ -128,6 +129,40 @@ void transformPoint2D(const float m[9], float x, float y, float& ox, float& oy) 
     }
     ox = (m[0] * x + m[1] * y + m[2]) / w;
     oy = (m[3] * x + m[4] * y + m[5]) / w;
+}
+
+// Rectangle à l'écran (origine en haut à gauche), borné au viewport.
+struct ScreenBox {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool empty() const noexcept { return x0 >= x1 || y0 >= y1; }
+    bool intersects(const ScreenBox& o) const noexcept { return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
+};
+
+// Boîte d'écran d'un rectangle de toile, avec 2 px de marge : évite une frange GL_LINEAR au bord d'une zone effacée
+// (clearWet).
+ScreenBox screenBox(const float view[9], float left, float top, float right, float bottom, int width,
+                    int height) noexcept {
+    const float xs[2] = {left, right};
+    const float ys[2] = {top, bottom};
+    float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
+    for (int iy = 0; iy < 2; ++iy) {
+        for (int ix = 0; ix < 2; ++ix) {
+            float px = 0.0f, py = 0.0f;
+            transformPoint2D(view, xs[ix], ys[iy], px, py);
+            if (ix == 0 && iy == 0) {
+                minX = maxX = px;
+                minY = maxY = py;
+            } else {
+                minX = std::min(minX, px);
+                maxX = std::max(maxX, px);
+                minY = std::min(minY, py);
+                maxY = std::max(maxY, py);
+            }
+        }
+    }
+    return {std::max(0, static_cast<int>(std::floor(minX)) - 2), std::max(0, static_cast<int>(std::floor(minY)) - 2),
+            std::min(width, static_cast<int>(std::ceil(maxX)) + 2),
+            std::min(height, static_cast<int>(std::ceil(maxY)) + 2)};
 }
 
 float computeViewZoom(const float* view, int canvasW, int canvasH) noexcept {
@@ -282,6 +317,7 @@ public:
     void unregisterBitmapTip(std::int32_t id) override;
     void clearBitmapTips() override;
     void setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) override;
+    void setTipMipmaps(bool enabled) override;
 
     void setTileablePreview(bool enabled) noexcept override { tileMode_ = enabled ? 1 : 0; }
     bool tileablePreview() const noexcept override { return tileMode_ != 0; }
@@ -383,7 +419,8 @@ private:
 
     // Emplacements d'uniformes de la dynamique étendue (programmes compilés avec ESQ_EXTENDED seulement).
     struct DynamicsLocs {
-        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint seed16 = -1, contourNoise = -1, hasTip = -1, tipTex = -1, tipMip = -1, dualShape = -1, dualScale = -1, dualStrength = -1;
+        GLint dualGrain = -1, dualGrainScale = -1;
     };
     struct CloneLocs {
         GLint tex = -1, offset = -1, wrap = -1;
@@ -396,8 +433,8 @@ private:
     };
     struct DabsProgram {
         GLuint prog = 0;
-        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1;
-        GLint paperTex = -1, grayscale = -1, clipBaseTex = -1, activeClipped = -1, hasClipBaseTex = -1;
+        GLint canvasSize = -1, view = -1, viewportSize = -1, hardness = -1, opacity = -1, grainStrength = -1, grainLift = -1;
+        GLint paperTex = -1, grayscale = -1, negative = -1, clipBaseTex = -1, activeClipped = -1, hasClipBaseTex = -1;
         GLint hasSel = -1, selTex = -1, jitterOn = -1, baseColour = -1, jitterAmp = -1, clone = -1;
         CloneLocs cloneLocs;
         DynamicsLocs dyn;
@@ -501,6 +538,7 @@ private:
     GLuint currentFinalFbo() const noexcept;
     bool ensureGroupLevel(int depth) noexcept;
     bool ensureActiveSrcTarget() noexcept;
+    void blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept;
     bool ensureGroupMaskTex() noexcept;
     bool uploadGroupMask(const std::uint8_t* maskTile) noexcept;
     void freeGroupLevels(int fromDepth) noexcept;
@@ -542,11 +580,14 @@ private:
     std::unordered_map<std::int32_t, TipEntry> tips_;
     std::vector<GLuint> retiredTips_;   // textures remplacées, supprimées au prochain tracé (contexte GL courant)
     std::uint64_t tipUseSeq_ = 0;
+    bool tipMipmaps_ = false;
     std::int32_t bitmapTipId_ = -1;
     float contourNoise_ = 0.0f;
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint32_t strokeSeed16_ = 0;
     std::uint32_t strokeDabCounter_ = 0;
     bool extendedFailed_ = false;       // variante refusée par le pilote : trait sans dynamique étendue
@@ -686,6 +727,13 @@ private:
     GLint commitWetColorLoc_ = -1;
     GLint commitWetOpacityLoc_ = -1;
     GLint commitWetEraseLoc_ = -1;
+    GLint commitWetPaperLoc_ = -1;
+    GLint commitPigSpectralLoc_ = -1;
+    // 0 : fusion simple ; 1 : pigment ; 2 : spectral. La gomme n'en a pas.
+    int pigmentMode() const noexcept { return style_.erase ? 0 : style_.spectral ? 2 : (style_.pigment ? 1 : 0); }
+    GLint finBegPaperLoc_ = -1;
+    // 0 : peinture ; 1 : gomme ; 2 : gomme grainée « mie de pain ».
+    int eraseMode() const noexcept { return style_.erase ? (style_.grainLift ? 2 : 1) : 0; }
 
     GLuint commitWetPigmentProg_ = 0;
     GLint commitPigDstRectLoc_ = -1;
@@ -792,10 +840,12 @@ private:
     GLint presCanActiveClippedLoc_ = -1;
     GLint presCanHasClipBaseTexLoc_ = -1;
     GLint presCanFinalModeLoc_ = -1;
+    GLint presCanActiveBlendLoc_ = -1;
     StrokeSourceLocs presCanStrokeSrc_;
     GLint presCanMaskTargetLoc_ = -1;
     GLint presCanMaskedTexLoc_ = -1;
     GLint presCanGrayscaleLoc_ = -1;
+    GLint presCanNegativeLoc_ = -1;
     GLint presCanGridTypeLoc_ = -1;
     GLint presCanGridSpacingLoc_ = -1;
     GLint presCanGridColorLoc_ = -1;
@@ -856,9 +906,12 @@ GlesRenderBackendImpl::DynamicsLocs GlesRenderBackendImpl::dynamicsLocs(GLuint p
     l.contourNoise = glGetUniformLocation(prog, "uContourNoise");
     l.hasTip = glGetUniformLocation(prog, "uHasTip");
     l.tipTex = glGetUniformLocation(prog, "uTipTex");
+    l.tipMip = glGetUniformLocation(prog, "uTipMip");
     l.dualShape = glGetUniformLocation(prog, "uDualShape");
     l.dualScale = glGetUniformLocation(prog, "uDualScale");
     l.dualStrength = glGetUniformLocation(prog, "uDualStrength");
+    l.dualGrain = glGetUniformLocation(prog, "uDualGrain");
+    l.dualGrainScale = glGetUniformLocation(prog, "uDualGrainScale");
     return l;
 }
 
@@ -906,8 +959,10 @@ bool GlesRenderBackendImpl::linkDabsProgram(DabsProgram& p, const char* defines)
     p.hardness = glGetUniformLocation(p.prog, "uHardness");
     p.opacity = glGetUniformLocation(p.prog, "uOpacity");
     p.grainStrength = glGetUniformLocation(p.prog, "uGrainStrength");
+    p.grainLift = glGetUniformLocation(p.prog, "uGrainLift");
     p.paperTex = glGetUniformLocation(p.prog, "uPaperTex");
     p.grayscale = glGetUniformLocation(p.prog, "uGrayscale");
+    p.negative = glGetUniformLocation(p.prog, "uNegative");
     p.clipBaseTex = glGetUniformLocation(p.prog, "uClipBaseTex");
     p.activeClipped = glGetUniformLocation(p.prog, "uActiveClipped");
     p.hasClipBaseTex = glGetUniformLocation(p.prog, "uHasClipBaseTex");
@@ -967,6 +1022,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     commitWetColorLoc_ = glGetUniformLocation(commitWetProg_, "uColor");
     commitWetOpacityLoc_ = glGetUniformLocation(commitWetProg_, "uOpacity");
     commitWetEraseLoc_ = glGetUniformLocation(commitWetProg_, "uErase");
+    commitWetPaperLoc_ = glGetUniformLocation(commitWetProg_, "uPaperTex");
 
     commitPigDstRectLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uDstRect");
     commitPigCanvasSizeLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uCanvasSize");
@@ -977,6 +1033,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     commitPigColorLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uColor");
     commitPigOpacityLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uOpacity");
     commitPigAlphaLockLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uAlphaLock");
+    commitPigSpectralLoc_ = glGetUniformLocation(commitWetPigmentProg_, "uSpectral");
 
     compNormDstRectLoc_ = glGetUniformLocation(compositeNormalProg_, "uDstRect");
     compNormCanvasSizeLoc_ = glGetUniformLocation(compositeNormalProg_, "uCanvasSize");
@@ -1010,6 +1067,7 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     finBegStrokeEraseLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeErase");
     finBegStrokeAlphaLockLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokeAlphaLock");
     finBegStrokePigmentLoc_ = glGetUniformLocation(finalBeginProg_, "uStrokePigment");
+    finBegPaperLoc_ = glGetUniformLocation(finalBeginProg_, "uPaperTex");
     finBegActiveOpacityLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveOpacity");
     finBegActiveClippedLoc_ = glGetUniformLocation(finalBeginProg_, "uActiveClipped");
     finBegHasClipBaseTexLoc_ = glGetUniformLocation(finalBeginProg_, "uHasClipBaseTex");
@@ -1057,9 +1115,11 @@ bool GlesRenderBackendImpl::createPrograms() noexcept {
     presCanActiveClippedLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveClipped");
     presCanHasClipBaseTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uHasClipBaseTex");
     presCanFinalModeLoc_ = glGetUniformLocation(presentCanvasProg_, "uFinalMode");
+    presCanActiveBlendLoc_ = glGetUniformLocation(presentCanvasProg_, "uActiveBlendMode");
     presCanMaskTargetLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskTarget");
     presCanMaskedTexLoc_ = glGetUniformLocation(presentCanvasProg_, "uMaskedLayerTex");
     presCanGrayscaleLoc_ = glGetUniformLocation(presentCanvasProg_, "uGrayscale");
+    presCanNegativeLoc_ = glGetUniformLocation(presentCanvasProg_, "uNegative");
     presCanGridTypeLoc_ = glGetUniformLocation(presentCanvasProg_, "uGridType");
     presCanGridSpacingLoc_ = glGetUniformLocation(presentCanvasProg_, "uGridSpacing");
     presCanGridColorLoc_ = glGetUniformLocation(presentCanvasProg_, "uGridColor");
@@ -1727,10 +1787,13 @@ void GlesRenderBackendImpl::beginStroke(const StrokeStyle& style) {
 }
 
 void GlesRenderBackendImpl::setExtendedBrushDynamics(const BrushParams& params, std::uint64_t seed) {
-    jitterAmp_[0] = std::clamp(params.hueJitter, 0.0f, 1.0f);
-    jitterAmp_[1] = std::clamp(params.satJitter, 0.0f, 1.0f);
-    jitterAmp_[2] = std::clamp(params.lightJitter, 0.0f, 1.0f);
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    const BrushParams amp = colourAmplitudes(params);
+    jitterAmp_[0] = std::clamp(amp.hueJitter, 0.0f, 1.0f);
+    jitterAmp_[1] = std::clamp(amp.satJitter, 0.0f, 1.0f);
+    jitterAmp_[2] = std::clamp(amp.lightJitter, 0.0f, 1.0f);
+    colourJitter_ = jitterAmp_[0] > 0.0f || jitterAmp_[1] > 0.0f || jitterAmp_[2] > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
     if (!colourJitter_ && ready_) {
         freeWetColour();
     }
@@ -1753,6 +1816,20 @@ bool GlesRenderBackendImpl::registerBitmapTip(std::int32_t id, const std::uint8_
     unregisterBitmapTip(id);
     tips_[id].tip = std::move(tip);
     return true;
+}
+
+void GlesRenderBackendImpl::setTipMipmaps(bool enabled) {
+    if (enabled == tipMipmaps_) {
+        return;
+    }
+    tipMipmaps_ = enabled;
+    for (auto& [id, entry] : tips_) {
+        (void)id;
+        if (entry.tex != 0) {
+            retiredTips_.push_back(entry.tex);
+            entry.tex = 0; // recréée au prochain tracé
+        }
+    }
 }
 
 // L'enregistrement peut se faire sans contexte GL (avant init) : les textures ne sont touchées qu'au tracé.
@@ -1812,7 +1889,7 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tipMipmaps_ ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1820,6 +1897,9 @@ GLuint GlesRenderBackendImpl::tipTexture(std::int32_t id) noexcept {
     const pixel_math::BitmapTip& tip = it->second.tip;
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tip.w, tip.h, 0, GL_RED, GL_UNSIGNED_BYTE, tip.alpha.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (tipMipmaps_) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
     glBindTexture(GL_TEXTURE_2D, 0);
     it->second.tex = tex;
     return tex;
@@ -1838,6 +1918,9 @@ void GlesRenderBackendImpl::applyDynamics(const DynamicsLocs& locs, int tipUnit)
     glUniform1i(locs.dualShape, dualTipOn() ? dualTipShape_ : -1);
     glUniform1f(locs.dualScale, dualTipScale_);
     glUniform1f(locs.dualStrength, dualTipStrength_);
+    glUniform1i(locs.tipMip, tipMipmaps_ ? 1 : 0);
+    glUniform1f(locs.dualGrain, dualGrain_);
+    glUniform1f(locs.dualGrainScale, dualGrainScale_);
 }
 
 void GlesRenderBackendImpl::setCloneSource(float srcX, float srcY, int, bool aligned) {
@@ -2199,7 +2282,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
     const bool useJitter = strokeSource() == 1;
 
     // Le clonage prime sur le pigment, comme dans le rendu CPU.
-    if (!style_.erase && style_.pigment && !useClone) {
+    if (pigmentMode() != 0 && !useClone) {
         ScopedFboViewport scoped;
         if (commitPingTex_ == 0) {
             commitPingW_ = std::min(kCommitChunk, canvasW_);
@@ -2244,6 +2327,7 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
                 glUniform3fv(commitPigColorLoc_, 1, color);
                 glUniform1f(commitPigOpacityLoc_, opacity);
                 glUniform1i(commitPigAlphaLockLoc_, style_.alphaLock ? 1 : 0);
+                glUniform1i(commitPigSpectralLoc_, style_.spectral ? 1 : 0);
                 bindSelection(commitPigHasSelLoc_, commitPigSelTexLoc_);
 
                 glActiveTexture(GL_TEXTURE0);
@@ -2312,7 +2396,13 @@ void GlesRenderBackendImpl::commitWet(const CanvasRect& r) {
 
         glUniform3fv(commitWetColorLoc_, 1, color);
         glUniform1f(commitWetOpacityLoc_, opacity);
-        glUniform1i(commitWetEraseLoc_, style_.erase ? 1 : 0);
+        glUniform1i(commitWetEraseLoc_, eraseMode());
+        if (style_.grainLift) {
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, paperTex_);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        glUniform1i(commitWetPaperLoc_, 4);
         bindSelection(commitWetHasSelLoc_, commitWetSelTexLoc_);
 
         glActiveTexture(GL_TEXTURE0);
@@ -3150,9 +3240,14 @@ void GlesRenderBackendImpl::drawFinalBegin(int stage, GLuint targetFbo, int copy
                 static_cast<float>(copyW) / fw, static_cast<float>(copyH) / fh);
     glUniform3fv(finBegStrokeColorLoc_, 1, strokeColor);
     glUniform1f(finBegStrokeOpacityLoc_, cloneSourceMissing() ? 0.0f : std::clamp(style_.opacity, 0.0f, 1.0f));
-    glUniform1i(finBegStrokeEraseLoc_, style_.erase ? 1 : 0);
+    glUniform1i(finBegStrokeEraseLoc_, eraseMode());
+    if (style_.erase && style_.grainLift) {
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, paperTex_);
+    }
+    glUniform1i(finBegPaperLoc_, 4);
     glUniform1i(finBegStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(finBegStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(finBegStrokePigmentLoc_, pigmentMode());
     glUniform1f(finBegActiveOpacityLoc_, activeOpacity_);
     glUniform1i(finBegActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(finBegHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
@@ -3213,7 +3308,12 @@ void GlesRenderBackendImpl::finalTileBegin(int tx, int ty) {
     if (!ensureFinalTileTarget()) {
         return;
     }
-    drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    if (activeBlendMode_ != BlendMode::Normal && ensureActiveSrcTarget()) {
+        drawFinalBegin(1, finalTileFbo_, copyW, copyH, clipped);
+        blendActiveOntoFinal(copyW, copyH, clipped);
+    } else {
+        drawFinalBegin(0, finalTileFbo_, copyW, copyH, clipped);
+    }
     checkGlError("finalTileBegin");
 }
 
@@ -3495,11 +3595,15 @@ void GlesRenderBackendImpl::finalApplyActive() {
     if (!finalTileRect(clipped, copyW, copyH)) {
         return;
     }
-    // Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+    blendActiveOntoFinal(copyW, copyH, clipped);
+    checkGlError("finalApplyActive");
+}
+
+// Source du calque actif (+ masque humide, cible Masque, écrêtage, opacité) dans une tuile, puis fusion avec son mode.
+void GlesRenderBackendImpl::blendActiveOntoFinal(int copyW, int copyH, const CanvasRect& clipped) noexcept {
     drawFinalBegin(2, activeSrcFbo_, copyW, copyH, clipped);
     blendTexOntoFbo(currentFinalFbo(), kTileSize, kTileSize, 0, 0, copyW, copyH, activeSrcTex_, 1.0f,
                     activeBlendMode_, false, false);
-    checkGlError("finalApplyActive");
 }
 
 void GlesRenderBackendImpl::finalGroupPop(float opacity, BlendMode mode, const std::uint8_t* clipBase,
@@ -3904,38 +4008,35 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     if (!invertMat3f(viewRow, invViewRow)) {
         return;
     }
-    float viewCol[9]{};
-    toColMajorMat3(viewRow, viewCol);
-
+    // Motif raccordable : la feuille et ses voisines, chacune avec sa propre vue. Sans motif, une seule copie.
+    const MosaicCopies mosaic = mosaicCopies(tileMode_, canvasW_, canvasH_);
+    std::array<std::array<float, 9>, 9> copyViewCol{};
+    std::array<ScreenBox, 9> sheetBox{};
+    std::array<ScreenBox, 9> dirtyBox{};  // rectangle sale de chaque copie ; image complète : tout l'écran
+    bool anyBox = false;
+    for (int i = 0; i < mosaic.count; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        const auto [dx, dy] = mosaic.offsets[k];
+        float copyView[9]{};
+        mosaicView(viewRow, dx, dy, copyView);
+        toColMajorMat3(copyView, copyViewCol[k].data());
+        sheetBox[k] = screenBox(copyView, 0.0f, 0.0f, static_cast<float>(canvasW_), static_cast<float>(canvasH_),
+                                vp[2], vp[3]);
+        dirtyBox[k] = dirty.empty()
+                          ? ScreenBox{0, 0, vp[2], vp[3]}
+                          : screenBox(copyView, static_cast<float>(dirty.x0), static_cast<float>(dirty.y0),
+                                      static_cast<float>(dirty.x1), static_cast<float>(dirty.y1), vp[2], vp[3]);
+        anyBox = anyBox || !dirtyBox[k].empty();
+    }
+    if (!anyBox) {
+        return;
+    }
+    const int regions = dirty.empty() ? 1 : mosaic.count;
+    const auto scissorTo = [&vp](const ScreenBox& b) {
+        glScissor(vp[0] + b.x0, vp[1] + (vp[3] - b.y1), b.x1 - b.x0, b.y1 - b.y0);
+    };
     if (!dirty.empty()) {
-        const float xs[2] = {static_cast<float>(dirty.x0), static_cast<float>(dirty.x1)};
-        const float ys[2] = {static_cast<float>(dirty.y0), static_cast<float>(dirty.y1)};
-        float minX = 0.0f, maxX = 0.0f, minY = 0.0f, maxY = 0.0f;
-        for (int iy = 0; iy < 2; ++iy) {
-            for (int ix = 0; ix < 2; ++ix) {
-                float px = 0.0f, py = 0.0f;
-                transformPoint2D(viewRow, xs[ix], ys[iy], px, py);
-                if (ix == 0 && iy == 0) {
-                    minX = maxX = px;
-                    minY = maxY = py;
-                } else {
-                    minX = std::min(minX, px);
-                    maxX = std::max(maxX, px);
-                    minY = std::min(minY, py);
-                    maxY = std::max(maxY, py);
-                }
-            }
-        }
-        // Marge de 2 px : évite une frange GL_LINEAR au bord d'une zone effacée (clearWet).
-        const int sx0 = std::max(0, static_cast<int>(std::floor(minX)) - 2);
-        const int sy0 = std::max(0, static_cast<int>(std::floor(minY)) - 2);
-        const int sx1 = std::min(vp[2], static_cast<int>(std::ceil(maxX)) + 2);
-        const int sy1 = std::min(vp[3], static_cast<int>(std::ceil(maxY)) + 2);
-        if (sx0 >= sx1 || sy0 >= sy1) {
-            return;
-        }
         glEnable(GL_SCISSOR_TEST);
-        glScissor(vp[0] + sx0, vp[1] + (vp[3] - sy1), sx1 - sx0, sy1 - sy0);
     } else {
         glDisable(GL_SCISSOR_TEST);
     }
@@ -3953,7 +4054,17 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         wsColor[0] = wsColor[1] = wsColor[2] = lum;
     }
     glClearColor(wsColor[0], wsColor[1], wsColor[2], 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // Tous les effacements avant le premier dessin : deux régions voisines peuvent se recouvrir.
+    for (int r = 0; r < regions; ++r) {
+        const ScreenBox& region = dirtyBox[static_cast<std::size_t>(r)];
+        if (region.empty()) {
+            continue;
+        }
+        if (!dirty.empty()) {
+            scissorTo(region);
+        }
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
 
     // 2. Feuille papier + below + active (+ wet, écrêtage) + above (ou above seul en mode final) + grille.
     const float zoom = computeViewZoom(viewRow, canvasW_, canvasH_);
@@ -3969,20 +4080,20 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
 
     glDisable(GL_BLEND);
     glUseProgram(presentCanvasProg_);
-    glUniformMatrix3fv(presCanViewLoc_, 1, GL_FALSE, viewCol);
     glUniform2f(presCanCanvasSizeLoc_, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
     glUniform2f(presCanViewportSizeLoc_, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
     glUniform3fv(presCanPaperColorLoc_, 1, paperColor);
     glUniform1f(presCanPaperGrainLoc_, std::max(0.0f, options_.paperGrain));
     glUniform3fv(presCanStrokeColorLoc_, 1, strokeColor);
     glUniform1f(presCanStrokeOpacityLoc_, strokeOpacity);
-    glUniform1i(presCanStrokeEraseLoc_, style_.erase ? 1 : 0);
+    glUniform1i(presCanStrokeEraseLoc_, eraseMode());
     glUniform1i(presCanStrokeAlphaLockLoc_, style_.alphaLock ? 1 : 0);
-    glUniform1i(presCanStrokePigmentLoc_, style_.pigment ? 1 : 0);
+    glUniform1i(presCanStrokePigmentLoc_, pigmentMode());
     glUniform1f(presCanActiveOpacityLoc_, activeOpacity_);
     glUniform1i(presCanActiveClippedLoc_, activeClipped_ ? 1 : 0);
     glUniform1i(presCanHasClipBaseTexLoc_, clipBaseTex_ != 0 ? 1 : 0);
     glUniform1i(presCanFinalModeLoc_, finalMode_ ? 1 : 0);
+    glUniform1i(presCanActiveBlendLoc_, static_cast<GLint>(activeBlendMode_));
     const bool presentMaskTarget = maskTargetLive();
     glUniform1i(presCanMaskTargetLoc_, presentMaskTarget ? 1 : 0);
     glUniform1i(presCanMaskedTexLoc_, 9);
@@ -3991,6 +4102,7 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glBindTexture(GL_TEXTURE_2D, maskedLayerTex_);
     }
     glUniform1i(presCanGrayscaleLoc_, options_.grayscale ? 1 : 0);
+    glUniform1i(presCanNegativeLoc_, options_.negative ? 1 : 0);
     glUniform1i(presCanGridTypeLoc_, static_cast<GLint>(options_.grid));
     glUniform1f(presCanGridSpacingLoc_, options_.gridSpacing);
     glUniform4fv(presCanGridColorLoc_, 1, gridColor);
@@ -4046,7 +4158,24 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
     glUniform1i(presCanClipBaseTexLoc_, 5);
 
     glBindVertexArray(vao_);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    for (int r = 0; r < regions; ++r) {
+        const ScreenBox& region = dirtyBox[static_cast<std::size_t>(r)];
+        if (region.empty()) {
+            continue;
+        }
+        if (!dirty.empty()) {
+            scissorTo(region);
+        }
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto k = static_cast<std::size_t>(i);
+            // Feuille seule : toujours dessinée (le ciseau suffit), comme avant la mosaïque.
+            if (mosaic.count > 1 && !region.intersects(sheetBox[k])) {
+                continue;
+            }
+            glUniformMatrix3fv(presCanViewLoc_, 1, GL_FALSE, copyViewCol[k].data());
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+    }
 
     // 3. Tampons provisoires/prédits à l'écran uniquement (sans toucher wet ni active).
     const float screenStrokeOpacity = strokeOpacity * activeOpacity_;
@@ -4062,16 +4191,18 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
         glUseProgram(p.prog);
-        glUniformMatrix3fv(p.view, 1, GL_FALSE, viewCol);
         glUniform2f(p.viewportSize, static_cast<float>(vp[2]), static_cast<float>(vp[3]));
         glUniform1f(p.hardness, style_.hardness);
-        glUniform1f(p.opacity, screenStrokeOpacity);
+        const bool lift = style_.erase && style_.grainLift;
+        glUniform1f(p.opacity, lift ? strokeOpacity : screenStrokeOpacity);
+        glUniform1f(p.grainLift, lift ? activeOpacity_ : -1.0f);
         glUniform3fv(p.baseColour, 1, style_.erase ? paperColor : strokeColor);
         glUniform1i(p.jitterOn, (colourJitter_ && !style_.erase) ? 1 : 0);
         glUniform3fv(p.jitterAmp, 1, jitterAmp_);
         glUniform1f(p.grainStrength, std::max(0.0f, style_.grainStrength));
         glUniform1i(p.paperTex, 4);
         glUniform1i(p.grayscale, options_.grayscale ? 1 : 0);
+        glUniform1i(p.negative, options_.negative ? 1 : 0);
         glUniform2f(p.canvasSize, static_cast<float>(canvasW_), static_cast<float>(canvasH_));
         glUniform1i(p.clipBaseTex, 5);
         glUniform1i(p.activeClipped, activeClipped_ ? 1 : 0);
@@ -4088,7 +4219,19 @@ void GlesRenderBackendImpl::present(const float view[9], const CanvasRect& dirty
             applyDynamics(p.dyn, 11);
         }
 
-        drawDabs(instances, extended);
+        // Une passe par feuille, limitée à sa région : chaque pixel d'une feuille ne les mélange qu'une fois.
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto k = static_cast<std::size_t>(i);
+            const ScreenBox& region = dirtyBox[k];
+            if (region.empty() || (mosaic.count > 1 && !region.intersects(sheetBox[k]))) {
+                continue;
+            }
+            if (!dirty.empty()) {
+                scissorTo(region);
+            }
+            glUniformMatrix3fv(p.view, 1, GL_FALSE, copyViewCol[k].data());
+            drawDabs(instances, extended);
+        }
         glDisable(GL_BLEND);
     }
 

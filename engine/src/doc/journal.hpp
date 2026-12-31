@@ -80,6 +80,12 @@ struct ProvenanceSessionPayload {
     std::string platform;
 };
 
+/// Évolution 24 : déclare qu'un enregistrement antérieur a été modifié. Écrite dans un PROVENANCE_SESSION en version 2
+/// (version:u8 = 2, seq:u64) et non sous un type neuf : un lecteur tronque le journal au premier type inconnu, mais ceux
+/// qui connaissent les types 28 et 29 ignorent une version de session qu'ils ne lisent pas. La v1.3.1 publiée ne les
+/// connaît pas.
+std::vector<std::uint8_t> encodeHistoryRewrite(std::uint64_t targetSeq);
+bool decodeHistoryRewrite(const std::uint8_t* data, std::size_t size, std::uint64_t& targetSeq);
 std::vector<std::uint8_t> encodeProvenanceGenesis(const ProvenanceGenesisPayload& in);
 bool decodeProvenanceGenesis(const std::uint8_t* data, std::size_t size, ProvenanceGenesisPayload& out);
 /// Vide si une chaîne dépasse `kMaxProvenanceStringBytes`.
@@ -87,6 +93,13 @@ std::vector<std::uint8_t> encodeProvenanceSession(const ProvenanceSessionPayload
 bool decodeProvenanceSession(const std::uint8_t* data, std::size_t size, ProvenanceSessionPayload& out);
 
 inline constexpr std::uint8_t kStrokeBeginVersionInput = 9;   // STROKE_BEGIN avec input_source_flags
+// Gomme qui coupe les chemins vectoriels : même charge utile que la version 9, seul le numéro la distingue.
+inline constexpr std::uint8_t kStrokeBeginVersionVectorCut = 10;
+inline constexpr std::uint8_t kStrokeBeginVersionStudio = 11; // version 9 suivie des réglages facultatifs
+constexpr bool strokeBeginHasInputFlags(std::uint8_t version) noexcept {
+    return version == kStrokeBeginVersionInput || version == kStrokeBeginVersionVectorCut ||
+           version == kStrokeBeginVersionStudio;
+}
 inline constexpr std::uint8_t kStrokeEndVersionKinematics = 3;
 
 /// STROKE_END v3 (19 octets) : version:u8, puis les champs dans l'ordre. Versions 1 et 2 : 1 octet, tout à zéro.

@@ -19,6 +19,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 
+private const val PAGE_LAYER = 3
+
 class PdfCarnetImportTest {
     @get:Rule
     val tmp = TemporaryFolder()
@@ -43,6 +45,16 @@ class PdfCarnetImportTest {
         assertTrue(ordered.all { File(it.dir, "state.bin").isFile })
         assertEquals(listOf(0 to 3, 1 to 3, 2 to 3), progress)
         assertTrue(writer.closed)
+    }
+
+    @Test
+    fun thePageLayerOfEveryImportedSheetIsLocked() {
+        val import = import(pages = 2)
+
+        assertEquals(
+            listOf(listOf(PAGE_LAYER), listOf(PAGE_LAYER)),
+            repo.listFeuillets(checkNotNull(import.carnetId)).map { it.meta.lockedLayers },
+        )
     }
 
     @Test
@@ -157,10 +169,11 @@ class PdfCarnetImportTest {
         var count = 0
         var closed = false
 
-        override fun write(dir: File, image: String, plan: PdfPagePlan) {
+        override fun write(dir: File, image: String, plan: PdfPagePlan): List<Int> {
             if (count == failAt) throw IOException("écriture impossible")
             if (writeState) File(dir, "state.bin").writeText(image)
             count++
+            return listOf(PAGE_LAYER)
         }
 
         override fun close() {

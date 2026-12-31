@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "innovations/PigmentPhysics.hpp"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -32,24 +33,36 @@ TEST(PigmentPhysicsTest, DryAccumulationAndScratchMode) {
     EXPECT_LT(scratched, second);
 }
 
-TEST(PigmentPhysicsTest, ImpastoTileElidesUniformAndShadesRelief) {
-    ImpastoTile tile;
-    EXPECT_TRUE(tile.isUniform());
-    EXPECT_EQ(tile.heapBytes(), 0u);
-    tile.set(10, 20, 180);
-    EXPECT_FALSE(tile.isUniform());
-    EXPECT_EQ(tile.heapBytes(), 256u * 256u);
-    EXPECT_EQ(tile.get(10, 20), 180);
+TEST(PigmentPhysicsTest, ImpastoLightingKeepsFlatSurfacesAndPremultipliedPixels) {
+    constexpr int kWindow = ImpastoLighting::kWindow;
+    constexpr int kSide = ImpastoLighting::kSide;
+    std::vector<std::uint8_t> window(kWindow * kWindow, 200);
+    std::vector<std::int16_t> k(kSide * kSide, 1);
+    ImpastoLighting::factors(window.data(), k.data());
+    for (const std::int16_t v : k) ASSERT_EQ(v, 0);   // plat : rien ne change
 
-    std::vector<std::uint8_t> rgba(16 * 16 * 4, 128);
-    for (int i = 0; i < 16 * 16; ++i) rgba[i * 4 + 3] = 255;
-    std::vector<std::uint8_t> heights(16 * 16, 0);
-    for (int y = 4; y < 12; ++y) {
-        for (int x = 4; x < 12; ++x) heights[y * 16 + x] = 220;
+    // Plateau : bord gauche éclairé, bord droit ombré.
+    std::fill(window.begin(), window.end(), 0);
+    for (int y = 64; y < 192; ++y) {
+        for (int x = 64; x < 192; ++x) window[y * kWindow + x] = 220;
     }
-    ImpastoLighting::shadeBuffer(rgba.data(), heights.data(), 16, 16, 0.5f, 0.6f, 1.0f);
-    // Le bord gauche éclairé diffère du bord droit ombré
-    EXPECT_NE(rgba[(8 * 16 + 4) * 4], rgba[(8 * 16 + 11) * 4]);
+    ImpastoLighting::factors(window.data(), k.data());
+    EXPECT_GT(k[128 * kSide + 63], 0);
+    EXPECT_LT(k[128 * kSide + 190], 0);
+
+    // Pixels semi-transparents : l'alpha reste, aucune couleur ne le dépasse.
+    std::vector<std::uint8_t> rgba(kSide * kSide * 4);
+    for (int p = 0; p < kSide * kSide; ++p) {
+        rgba[p * 4] = 100;
+        rgba[p * 4 + 1] = 10;
+        rgba[p * 4 + 2] = 0;
+        rgba[p * 4 + 3] = 100;
+    }
+    ImpastoLighting::shade(rgba.data(), k.data(), 0, kSide * kSide);
+    for (int p = 0; p < kSide * kSide; ++p) {
+        ASSERT_EQ(rgba[p * 4 + 3], 100);
+        for (int c = 0; c < 3; ++c) ASSERT_LE(rgba[p * 4 + c], 100);
+    }
 }
 
 } // namespace

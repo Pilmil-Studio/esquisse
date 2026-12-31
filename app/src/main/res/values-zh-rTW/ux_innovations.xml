@@ -4,6 +4,7 @@
     <string name="innov_mirror_title">工坊鏡像檢查</string>
     <string name="innov_mirror_bw">感知黑白</string>
     <string name="innov_mirror_flip">快速翻轉</string>
+    <string name="innov_mirror_negative">負片</string>
     <string name="innov_mirror_grid_none">無比例格線</string>
     <string name="innov_mirror_grid_thirds">三分法格線</string>
     <string name="innov_mirror_grid_golden">黃金比例</string>

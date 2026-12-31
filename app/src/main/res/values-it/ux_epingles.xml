@@ -1,0 +1,7 @@
+<resources>
+    <string name="ux_epingles_pin">Fissa</string>
+    <string name="ux_epingles_unpin">Rimuovi fissaggio</string>
+    <string name="ux_epingles_badge">Fissato</string>
+    <string name="ux_epingles_pin_cd">Fissa %1$s</string>
+    <string name="ux_epingles_unpin_cd">Rimuovi fissaggio da %1$s</string>
+</resources>

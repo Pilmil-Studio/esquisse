@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_source_marker">복제 원본</string>
+    <string name="fb_group_locked">그룹 잠금</string>
+    <string name="fb_group_unlocked">그룹 잠금 해제</string>
+    <string name="fb_layer_locked_by_group">그룹에 의해 잠겨 있습니다.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="restyle_color">Перефарбувати</string>
+    <string name="restyle_size">Змінити розмір</string>
+    <string name="restyle_done_fmt">Створено варіант. Перераховано операцій: %1$d</string>
+    <string name="restyle_not_stroke">Цей крок не є штрихом.</string>
+    <string name="restyle_frozen">Пізніше вилучення або копія шару зберігає старий штрих.</string>
+</resources>

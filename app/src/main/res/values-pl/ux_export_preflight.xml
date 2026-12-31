@@ -1,0 +1,149 @@
+<resources>
+    <string name="ux_preflight_title">Kontrola przed eksportem</string>
+    <string name="ux_preflight_action_export">Eksportuj</string>
+    <string name="ux_preflight_action_cancel">Anuluj</string>
+    <string name="ux_preflight_paper_toggle">Tło papieru</string>
+    <string name="ux_preflight_section_format">Format</string>
+    <string name="ux_preflight_section_output">Wymiary i tło</string>
+    <string name="ux_preflight_section_structure">Warstwy i ograniczenia</string>
+    <string name="ux_preflight_label_dimensions">Wymiary końcowe</string>
+    <string name="ux_preflight_dim_rescaled">Przeskalowano z %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d dpi</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d strona</item>
+        <item quantity="few">%1$d strony</item>
+        <item quantity="many">%1$d stron</item>
+        <item quantity="other">%1$d strony</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Przezroczystość</string>
+    <string name="ux_preflight_paper_opaque_grain">Nieprzezroczyste tło papieru (%1$s, ziarno zachowane)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Nieprzezroczyste tło papieru (%1$s, gładkie)</string>
+    <string name="ux_preflight_paper_transparent">Przezroczyste tło, bez koloru i ziarna papieru</string>
+    <string name="ux_preflight_paper_psd">Przezroczyste warstwy; papier tylko w podglądzie zbiorczym</string>
+    <string name="ux_preflight_paper_ora">Przezroczyste warstwy; papier zachowany dla Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Jednolite tło papieru (%1$s), bez tekstury ziarna</string>
+    <string name="ux_preflight_impact_limited">Ograniczone</string>
+    <string name="ux_preflight_impact_flattened">Spłaszczone</string>
+    <string name="ux_preflight_impact_preserved">Zachowane</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d widoczna warstwa</item>
+        <item quantity="few">%1$d widoczne warstwy</item>
+        <item quantity="many">%1$d widocznych warstw</item>
+        <item quantity="other">%1$d widocznej warstwy</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Pojedyncza warstwa bez utraty struktury.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d widoczna warstwa spłaszczona do jednego obrazu</item>
+        <item quantity="few">%1$d widoczne warstwy spłaszczone do jednego obrazu</item>
+        <item quantity="many">%1$d widocznych warstw spłaszczonych do jednego obrazu</item>
+        <item quantity="other">%1$d widocznej warstwy spłaszczonej do jednego obrazu</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d warstwa wektorowa zamieniona na piksele</item>
+        <item quantity="few">%1$d warstwy wektorowe zamienione na piksele</item>
+        <item quantity="many">%1$d warstw wektorowych zamienionych na piksele</item>
+        <item quantity="other">%1$d warstwy wektorowej zamienionej na piksele</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d maska zachowana do edycji</item>
+        <item quantity="few">%1$d maski zachowane do edycji</item>
+        <item quantity="many">%1$d masek zachowanych do edycji</item>
+        <item quantity="other">%1$d maski zachowanej do edycji</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d aktywna maska spłaszczona w obrazie</item>
+        <item quantity="few">%1$d aktywne maski spłaszczone w obrazie</item>
+        <item quantity="many">%1$d aktywnych masek spłaszczonych w obrazie</item>
+        <item quantity="other">%1$d aktywnej maski spłaszczonej w obrazie</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d aktywna maska utrwalona w pikselach warstwy</item>
+        <item quantity="few">%1$d aktywne maski utrwalone w pikselach warstw</item>
+        <item quantity="many">%1$d aktywnych masek utrwalonych w pikselach warstw</item>
+        <item quantity="other">%1$d aktywnej maski utrwalonej w pikselach warstw</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d warstwa z maską zrasteryzowana jako osadzony PNG</item>
+        <item quantity="few">%1$d warstwy z maską zrasteryzowane jako osadzony PNG</item>
+        <item quantity="many">%1$d warstw z maską zrasteryzowanych jako osadzony PNG</item>
+        <item quantity="other">%1$d warstwy z maską zrasteryzowanej jako osadzony PNG</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d maska grupy pominięta w SVG</item>
+        <item quantity="few">%1$d maski grup pominięte w SVG</item>
+        <item quantity="many">%1$d masek grup pominiętych w SVG</item>
+        <item quantity="other">%1$d maski grupy pominiętej w SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d wyłączona maska niezapisana</item>
+        <item quantity="few">%1$d wyłączone maski niezapisane</item>
+        <item quantity="many">%1$d wyłączonych masek niezapisanych</item>
+        <item quantity="other">%1$d wyłączonej maski niezapisanej</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d maska przycinająca utrwalona w pikselach</item>
+        <item quantity="few">%1$d maski przycinające utrwalone w pikselach</item>
+        <item quantity="many">%1$d masek przycinających utrwalonych w pikselach</item>
+        <item quantity="other">%1$d maski przycinającej utrwalonej w pikselach</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d grupa zachowana (maks. głębokość %2$d)</item>
+        <item quantity="few">%1$d grupy zachowane (maks. głębokość %2$d)</item>
+        <item quantity="many">%1$d grup zachowanych (maks. głębokość %2$d)</item>
+        <item quantity="other">%1$d grupy zachowanej (maks. głębokość %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d grupa spłaszczona (maks. głębokość %2$d)</item>
+        <item quantity="few">%1$d grupy spłaszczone (maks. głębokość %2$d)</item>
+        <item quantity="many">%1$d grup spłaszczonych (maks. głębokość %2$d)</item>
+        <item quantity="other">%1$d grupy spłaszczonej (maks. głębokość %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d grupa Przepuszczanie o zmniejszonym kryciu może wyglądać inaczej w innych programach</item>
+        <item quantity="few">%1$d grupy Przepuszczanie o zmniejszonym kryciu mogą wyglądać inaczej w innych programach</item>
+        <item quantity="many">%1$d grup Przepuszczanie o zmniejszonym kryciu może wyglądać inaczej w innych programach</item>
+        <item quantity="other">%1$d grupy Przepuszczanie o zmniejszonym kryciu może wyglądać inaczej w innych programach</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d element powyżej głębokości %2$d pominięty w SVG</item>
+        <item quantity="few">%1$d elementy powyżej głębokości %2$d pominięte w SVG</item>
+        <item quantity="many">%1$d elementów powyżej głębokości %2$d pominiętych w SVG</item>
+        <item quantity="other">%1$d elementu powyżej głębokości %2$d pominiętego w SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d ukryta warstwa pominięta w pliku</item>
+        <item quantity="few">%1$d ukryte warstwy pominięte w pliku</item>
+        <item quantity="many">%1$d ukrytych warstw pominiętych w pliku</item>
+        <item quantity="other">%1$d ukrytej warstwy pominiętej w pliku</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d ukryta warstwa dołączona do pliku</item>
+        <item quantity="few">%1$d ukryte warstwy dołączone do pliku</item>
+        <item quantity="many">%1$d ukrytych warstw dołączonych do pliku</item>
+        <item quantity="other">%1$d ukrytej warstwy dołączonej do pliku</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d tryb mieszania zachowany</item>
+        <item quantity="few">%1$d tryby mieszania zachowane</item>
+        <item quantity="many">%1$d trybów mieszania zachowanych</item>
+        <item quantity="other">%1$d trybu mieszania zachowanego</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d tryb mieszania scalony w obrazie</item>
+        <item quantity="few">%1$d tryby mieszania scalone w obrazie</item>
+        <item quantity="many">%1$d trybów mieszania scalonych w obrazie</item>
+        <item quantity="other">%1$d trybu mieszania scalonego w obrazie</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d tryb mieszania wyrenderowany bez tła papieru</item>
+        <item quantity="few">%1$d tryby mieszania wyrenderowane bez tła papieru</item>
+        <item quantity="many">%1$d trybów mieszania wyrenderowanych bez tła papieru</item>
+        <item quantity="other">%1$d trybu mieszania wyrenderowanego bez tła papieru</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d tryb Dodaj zastąpiony trybem Zwykły w SVG</item>
+        <item quantity="few">%1$d tryby Dodaj zastąpione trybem Zwykły w SVG</item>
+        <item quantity="many">%1$d trybów Dodaj zastąpionych trybem Zwykły w SVG</item>
+        <item quantity="other">%1$d trybu Dodaj zastąpionego trybem Zwykły w SVG</item>
+    </plurals>
+</resources>

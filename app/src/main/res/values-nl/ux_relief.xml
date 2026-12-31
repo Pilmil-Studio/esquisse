@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Reliëf</string>
+    <string name="layer_relief_budget">Reliëf kan op een beperkt aantal lagen. Zet het eerst bij een andere laag uit.</string>
+</resources>

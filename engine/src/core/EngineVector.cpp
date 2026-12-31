@@ -1,19 +1,25 @@
 #include "core/Engine.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include <sys/stat.h>
+
+#include "core/JournalVectorPaths.hpp"
 #include "doc/posix_io.hpp"
 #include "formats/PngCodec.hpp"
 #include "formats/Premul.hpp"
 #include "formats/SvgCodec.hpp"
 #include "render_cpu/CpuRenderBackend.hpp"
 #include "tiles/TileConstants.hpp"
+#include "vector/VectorCut.hpp"
 #include "vector/VectorFitting.hpp"
 #include "vector/VectorRasterizer.hpp"
 
@@ -147,7 +153,294 @@ VectorPath transformVectorPathSym(const VectorPath& src, int mode, float cx, flo
     return out;
 }
 
+bool appendJournalSamples(const JournalRecord& record, std::vector<BrushSample>& samples) {
+    std::vector<StrokeSample> decoded;
+    if (!decodeStrokeSamples(record.payload, decoded)) return false;
+    for (const StrokeSample& s : decoded) {
+        samples.push_back(BrushSample{s.x, s.y, s.t, s.pressure, s.tilt, s.orientation});
+    }
+    return true;
+}
+
+VectorPath fitJournalStroke(const StrokeBeginPayload& begin, const std::vector<BrushSample>& samples) {
+    const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f);
+    return fitSamplesToVectorPath(samples, begin.color | 0xFF000000u, widthPx, begin.opacity, false);
+}
+
+VectorPath fitJournalStrokeForCopy(const StrokeBeginPayload& begin, const std::vector<BrushSample>& samples) {
+    const float maxFactor = std::max({1.0f, begin.params.minRadiusFactor, begin.params.maxRadiusFactor});
+    const float widthPx = std::max(0.5f, begin.params.baseRadius * 2.0f * maxFactor);
+    std::vector<BrushSample> adjusted = samples;
+    for (BrushSample& s : adjusted) {
+        const float p = std::clamp(std::isfinite(s.pressure) ? s.pressure : 1.0f, 0.0f, 1.0f);
+        const float factor = begin.params.minRadiusFactor +
+                             (begin.params.maxRadiusFactor - begin.params.minRadiusFactor) * p;
+        s.pressure = factor / maxFactor;
+    }
+    return fitSamplesToVectorPath(adjusted, begin.color | 0xFF000000u, widthPx, begin.opacity, false);
+}
+
+VectorPath journalStrokeBranch(const VectorPath& base, const StrokeBeginPayload& begin, int branch) {
+    return transformVectorPathSym(base, begin.symmetryMode, begin.symmetryCx, begin.symmetryCy,
+                                  begin.symmetryRadialCount, branch);
+}
+
+constexpr std::uint64_t kMaxCopyJournalBytes = 8u * 1024u * 1024u;
+constexpr std::size_t kMaxCopyStrokeSamples = 2048u;
+constexpr std::size_t kMaxCopySamples = 32768u;
+constexpr std::size_t kMaxCopyNodes = 32768u;
+
+bool canCopyJournalStroke(const StrokeBeginPayload& begin) {
+    const BrushParams& p = begin.params;
+    // L'ajustement restitue une trajectoire et sa largeur, sans reproduire la matière du tampon.
+    switch (begin.preset) {
+    case ES_BRUSH_PEN:
+    case ES_BRUSH_MARKER:
+    case ES_BRUSH_G_PEN:
+    case ES_BRUSH_BRUSH_PEN:
+        break;
+    default:
+        return false;
+    }
+    const BrushParams preset = presetParams(static_cast<BrushPreset>(begin.preset));
+    return !begin.targetMask && begin.selection.whole && begin.tileableMode == 0 && begin.wetPickup == 0.0f &&
+           begin.opacity >= 0.0f && begin.opacity <= 1.0f &&
+           begin.symmetryMode <= ES_SYM_RADIAL &&
+           (begin.symmetryMode != ES_SYM_RADIAL || (begin.symmetryRadialCount >= 2 && begin.symmetryRadialCount <= 16)) &&
+           !p.erase && p.baseRadius >= 0.25f && p.baseRadius <= 2048.0f && p.mixRatio == 0.0f &&
+           p.minRadiusFactor >= 0.0f && p.minRadiusFactor <= p.maxRadiusFactor && p.maxRadiusFactor <= 2.0f &&
+           p.tipShape == TipShape::Circle && p.fixedAspect == 1.0f && p.tiltResponse == 0.0f &&
+           p.grainStrength >= 0.0f && p.grainStrength <= preset.grainStrength &&
+           p.spacingRatio > 0.0f && p.spacingRatio <= preset.spacingRatio &&
+           p.hardness >= preset.hardness && p.hardness <= 1.0f &&
+           p.scatter == 0.0f && p.angleJitter == 0.0f && p.contourNoise == 0.0f && p.pressureGamma == 1.0f &&
+           p.dualTipShape < 0 && p.bitmapTipId < 0 && p.hueJitter == 0.0f && p.satJitter == 0.0f &&
+           p.lightJitter == 0.0f && p.opacityJitter == 0.0f;
+}
+
+template <typename Payload>
+int rejectOnSource(const JournalRecord& record, std::uint32_t sourceId,
+                   bool (*decode)(const std::vector<std::uint8_t>&, Payload&)) {
+    Payload decoded{};
+    if (!decode(record.payload, decoded)) return ES_ERR_CORRUPTED;
+    return decoded.layerId == sourceId ? ES_ERR_UNSUPPORTED : ES_OK;
+}
+
+struct JournalLayerCopy {
+    explicit JournalLayerCopy(std::uint32_t id) : sourceId(id) {}
+
+    int consume(const JournalRecord& record);
+
+    const std::uint32_t sourceId;
+    bool startsEmpty = false;
+    bool inStroke = false;
+    StrokeBeginPayload begin{};
+    std::vector<BrushSample> samples;
+    std::size_t sampleCount = 0;
+    std::size_t nodeCount = 0;
+    VectorLayerData data;
+
+private:
+    int layerOp(const JournalRecord& record);
+    int finishStroke();
+};
+
+int JournalLayerCopy::layerOp(const JournalRecord& record) {
+    LayerOpPayload op{};
+    if (!decodeLayerOp(record.payload, op)) return ES_ERR_CORRUPTED;
+    switch (op.op) {
+    case LayerOpKind::Add:
+        if (op.layerId != sourceId) return ES_OK;
+        if (startsEmpty) return ES_ERR_CORRUPTED;
+        startsEmpty = true;
+        return ES_OK;
+    case LayerOpKind::SetActive:
+    case LayerOpKind::Move:
+    case LayerOpKind::SetName:
+    case LayerOpKind::Reparent:
+    case LayerOpKind::Ungroup:
+    case LayerOpKind::GroupWrap:
+    case LayerOpKind::SetVisibility:
+        return ES_OK;
+    case LayerOpKind::SetProps:
+        return op.layerId == sourceId && op.alphaLock ? ES_ERR_UNSUPPORTED : ES_OK;
+    case LayerOpKind::Duplicate:
+        return std::find(op.ids.begin(), op.ids.end(), sourceId) != op.ids.end() ? ES_ERR_UNSUPPORTED : ES_OK;
+    case LayerOpKind::GroupFlatten:
+        if (op.newLayerId == sourceId) return ES_ERR_UNSUPPORTED;
+        return ES_OK;
+    case LayerOpKind::Remove:
+    case LayerOpKind::SetMask:
+    case LayerOpKind::GroupAdd:
+    case LayerOpKind::GroupRemove:
+    case LayerOpKind::MaskAdd:
+    case LayerOpKind::MaskRemove:
+    case LayerOpKind::MaskInvert:
+    case LayerOpKind::MaskEnable:
+    case LayerOpKind::SetRasterAffine:
+    case LayerOpKind::AddRasterLink:
+    case LayerOpKind::DetachRasterLink:
+    case LayerOpKind::RecolorFlat:
+    case LayerOpKind::AddSheetRasterLink:
+    case LayerOpKind::DetachSheetRasterLink:
+        return op.layerId == sourceId ? ES_ERR_UNSUPPORTED : ES_OK;
+    }
+    return ES_ERR_UNSUPPORTED;
+}
+
+int JournalLayerCopy::finishStroke() {
+    inStroke = false;
+    if (begin.layerId != sourceId) return ES_OK;
+    if (!startsEmpty || !canCopyJournalStroke(begin) || samples.empty()) return ES_ERR_UNSUPPORTED;
+    if (begin.opacity == 0.0f) return ES_OK;
+
+    const VectorPath base = fitJournalStrokeForCopy(begin, samples);
+    const auto branches = static_cast<std::size_t>(symBranchCountLocal(begin.symmetryMode, begin.symmetryRadialCount));
+    if (base.nodes.empty()) return ES_ERR_UNSUPPORTED;
+    if (branches > kMaxVectorPathsPerLayer - data.paths.size() ||
+        base.nodes.size() > (kMaxCopyNodes - nodeCount) / branches) {
+        return ES_ERR_LIMIT;
+    }
+    for (std::size_t branch = 0; branch < branches; ++branch) {
+        VectorPath path = journalStrokeBranch(base, begin, static_cast<int>(branch));
+        if (!vector_io::isValidPath(path) || !vector_io::isWithinCoordRange(path)) return ES_ERR_UNSUPPORTED;
+        path.id = data.next_path_id++;
+        data.paths.push_back(std::move(path));
+    }
+    nodeCount += base.nodes.size() * branches;
+    return ES_OK;
+}
+
+int JournalLayerCopy::consume(const JournalRecord& record) {
+    if (inStroke && record.type != RecordType::STROKE_SAMPLES && record.type != RecordType::STROKE_CANCEL &&
+        record.type != RecordType::STROKE_END) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    switch (record.type) {
+    case RecordType::STROKE_BEGIN:
+        inStroke = decodeStrokeBegin(record.payload, begin);
+        samples.clear();
+        return inStroke ? ES_OK : ES_ERR_CORRUPTED;
+    case RecordType::STROKE_SAMPLES: {
+        if (!inStroke) return ES_ERR_CORRUPTED;
+        if (begin.layerId != sourceId) return ES_OK;
+        // Version et nombre suivis de six flottants par point. Borner avant d'allouer le bloc décodé.
+        constexpr std::size_t headerBytes = 5u;
+        constexpr std::size_t sampleBytes = 24u;
+        const auto remaining = std::min(kMaxCopyStrokeSamples - samples.size(), kMaxCopySamples - sampleCount);
+        if (record.payload.size() > headerBytes + sampleBytes * remaining) return ES_ERR_LIMIT;
+        const std::size_t previous = samples.size();
+        if (!appendJournalSamples(record, samples)) return ES_ERR_CORRUPTED;
+        sampleCount += samples.size() - previous;
+        return ES_OK;
+    }
+    case RecordType::STROKE_CANCEL:
+        if (!inStroke || !decodeEmptyRecordPayload(record.payload)) return ES_ERR_CORRUPTED;
+        inStroke = false;
+        return ES_OK;
+    case RecordType::STROKE_END: {
+        StrokeEndPayload end{};
+        if (!inStroke || !decodeStrokeEnd(record.payload, end)) return ES_ERR_CORRUPTED;
+        return finishStroke();
+    }
+    case RecordType::PROVENANCE_GENESIS: {
+        ProvenanceGenesisPayload genesis{};
+        if (record.seq != 1 || !decodeProvenanceGenesis(record.payload.data(), record.payload.size(), genesis)) {
+            return ES_ERR_CORRUPTED;
+        }
+        startsEmpty = sourceId == 1u && genesis.mode == GenesisMode::Blank;
+        return ES_OK;
+    }
+    case RecordType::PROVENANCE_SESSION:
+    case RecordType::CLONE_SOURCE:
+        return ES_OK;
+    case RecordType::UNDO:
+    case RecordType::REDO:
+    case RecordType::CANVAS_OP:
+        return ES_ERR_UNSUPPORTED;
+    case RecordType::LAYER_OP:
+        return layerOp(record);
+    case RecordType::LAYER_EXTRA: {
+        LayerExtraRecord extra{};
+        if (!decodeLayerExtra(record.payload, extra)) return ES_ERR_CORRUPTED;
+        // Une fusion ne journalise pas l'identifiant du calque qui reçoit les pixels.
+        return extra.layerId == sourceId || extra.op < 2u || extra.op > 6u ? ES_ERR_UNSUPPORTED : ES_OK;
+    }
+    case RecordType::SELECTION_TO_LAYER: {
+        SelectionToLayerRecord selection{};
+        if (!decodeSelectionToLayer(record.payload, selection)) return ES_ERR_CORRUPTED;
+        return (selection.cut && selection.layerId == sourceId) || selection.newLayerId == sourceId
+            ? ES_ERR_UNSUPPORTED : ES_OK;
+    }
+    case RecordType::FORK_LAYER: {
+        ForkLayerRecord fork{};
+        if (!decodeForkLayer(record.payload, fork)) return ES_ERR_CORRUPTED;
+        return fork.newLayerId == sourceId ? ES_ERR_UNSUPPORTED : ES_OK;
+    }
+    case RecordType::FILL: return rejectOnSource(record, sourceId, decodeFill);
+    case RecordType::IMPORT: return rejectOnSource(record, sourceId, decodeImport);
+    case RecordType::TRANSFORM: return rejectOnSource(record, sourceId, decodeTransform);
+    case RecordType::SELECTION_ERASE: return rejectOnSource(record, sourceId, decodeSelectionErase);
+    case RecordType::SELECTIVE_UNDO: return rejectOnSource(record, sourceId, decodeSelectiveUndo);
+    case RecordType::ADJUST_COLOR: return rejectOnSource(record, sourceId, decodeAdjustColor);
+    case RecordType::GRADIENT: return rejectOnSource(record, sourceId, decodeGradient);
+    case RecordType::PATTERN: return rejectOnSource(record, sourceId, decodePattern);
+    case RecordType::TRANSFORM_MESH: return rejectOnSource(record, sourceId, decodeTransformMesh);
+    case RecordType::TEXT: return rejectOnSource(record, sourceId, decodeText);
+    case RecordType::LIQUIFY: return rejectOnSource(record, sourceId, decodeLiquify);
+    case RecordType::ADJUST_V2: return rejectOnSource(record, sourceId, decodeAdjustV2);
+    case RecordType::TEXT_LAYER: return rejectOnSource(record, sourceId, decodeTextLayer);
+    case RecordType::ADJUST_LAYER: return rejectOnSource(record, sourceId, decodeAdjustLayer);
+    case RecordType::VECTOR_OP: return rejectOnSource(record, sourceId, decodeVectorOp);
+    }
+    return ES_ERR_UNSUPPORTED;
+}
+
 } // namespace
+
+int reconstructJournalVectorLayer(const std::string& docDir,
+                                  std::uint64_t expectedLastSeq,
+                                  const LayerState& source,
+                                  VectorLayerData& out) {
+    if (source.kind != kNodeLayer || source.has_text || source.has_adjust || source.has_vector ||
+        source.requiresRasterProjection() || source.alpha_lock || source.clip || (source.group_flags & kNodeFlagHasMask)) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    if (docDir.empty() || source.id == 0 || expectedLastSeq == 0) return ES_ERR_UNSUPPORTED;
+
+    const std::string journalPath = detail::joinPath(docDir, kJournalName);
+    struct stat journalStat{};
+    if (::stat(journalPath.c_str(), &journalStat) != 0) return errno == ENOENT ? ES_ERR_UNSUPPORTED : ES_ERR_IO;
+    if (!S_ISREG(journalStat.st_mode) || journalStat.st_size <= 0) return ES_ERR_UNSUPPORTED;
+    const auto journalSize = static_cast<std::uint64_t>(journalStat.st_size);
+    // forEach n'accumule pas les enregistrements, mais peut lire une trame de la taille du fichier.
+    if (journalSize > kMaxCopyJournalBytes) return ES_ERR_LIMIT;
+
+    JournalLayerCopy copy(source.id);
+    std::uint64_t lastSeq = 0;
+    int status = ES_OK;
+    const JournalReadResult read = JournalReader::forEach(journalPath, [&](const JournalRecord& record) {
+        if (status != ES_OK) return;
+        if (record.seq != lastSeq + 1u || record.seq > expectedLastSeq) {
+            status = ES_ERR_UNSUPPORTED;
+            return;
+        }
+        lastSeq = record.seq;
+        try {
+            status = copy.consume(record);
+        } catch (const std::bad_alloc&) {
+            status = ES_ERR_MEMORY;
+        }
+    });
+    if (read.status != DocStatus::Ok) return ES_ERR_IO;
+    if (read.stopped_on_corruption || read.valid_end_offset != journalSize) return ES_ERR_CORRUPTED;
+    if (status != ES_OK) return status;
+    if (lastSeq != expectedLastSeq || copy.inStroke || !copy.startsEmpty || copy.data.paths.empty()) {
+        return ES_ERR_UNSUPPORTED;
+    }
+    out = std::move(copy.data);
+    return ES_OK;
+}
 
 // --- Rastérisation tuilée ---
 
@@ -203,6 +496,10 @@ void Engine::rasterizeVectorLayerTiles(std::uint32_t layerId,
 bool Engine::isVectorLayer(std::uint32_t layerId) const noexcept {
     const int idx = findLayerIndex(layerId);
     return idx >= 0 && layers_[static_cast<std::size_t>(idx)].isVector();
+}
+
+bool Engine::cutsVectorPaths(std::uint32_t layerId, int brush, bool mask) const noexcept {
+    return !mask && isVectorLayer(layerId) && (brush == ES_BRUSH_ERASER || brush == ES_BRUSH_KNEADED_ERASER);
 }
 
 int Engine::vectorLayerAdd(int parentId, int indexInParent) {
@@ -380,6 +677,32 @@ int Engine::vectorPathTranslate(int layerId, int pathIndex, float dx, float dy) 
     const int rc = executeVectorOp(rec, true, backendReady());
     if (rc == ES_OK) lastCompletedSeq_ = seq;
     return rc;
+}
+
+int Engine::vectorEraseIntersection(int layerId, float cx, float cy, float tolerancePx) {
+    if (const int state = checkGroupOpState(); state != ES_OK) return state;
+    const int idx = layerId > 0 ? findLayerIndex(static_cast<std::uint32_t>(layerId)) : -1;
+    if (idx < 0 || !layers_[static_cast<std::size_t>(idx)].isVector()) return ES_ERR_ARGUMENT;
+    const VectorLayerData& data = layers_[static_cast<std::size_t>(idx)].vector_data;
+    VectorPathCut cut;
+    const IntersectionErase found = eraseBetweenIntersections(data, cx, cy, tolerancePx, cut);
+    if (found == IntersectionErase::Miss) return 0;
+    if (found == IntersectionErase::TooComplex) return ES_ERR_LIMIT;
+    if (data.paths.size() + cut.pieces.size() > kMaxVectorPathsPerLayer + 1u) return ES_ERR_LIMIT;
+
+    VectorOpRecord rec{};
+    rec.op = 8u;
+    rec.layerId = static_cast<std::uint32_t>(layerId);
+    rec.pathIndex = cut.pathIndex;
+    rec.pieces = std::move(cut.pieces);
+    flushAndCollectReadbacks();
+    std::uint64_t seq = 0;
+    const int jrc = appendJournal(RecordType::VECTOR_OP, encodeVectorOp(rec), &seq);
+    if (jrc != ES_OK) return jrc;
+    const int rc = executeVectorOp(rec, true, backendReady());
+    if (rc != ES_OK) return rc;
+    lastCompletedSeq_ = seq;
+    return 1;
 }
 
 int Engine::vectorLayerRasterize(int layerId) {
@@ -567,6 +890,19 @@ int Engine::executeVectorOp(const VectorOpRecord& rec, bool recordUndo, bool upd
         if (updateBackend && backendReady()) syncBackendLayersAndComposites();
         return ES_OK;
     }
+    case 8u: { // SplitPath
+        auto& paths = layer.vector_data.paths;
+        if (rec.pathIndex < 0 || rec.pathIndex >= static_cast<int>(paths.size())) return ES_ERR_CORRUPTED;
+        dirty = vectorPathBounds(paths[static_cast<std::size_t>(rec.pathIndex)]);
+        auto at = paths.erase(paths.begin() + rec.pathIndex);
+        for (const VectorPath& piece : rec.pieces) {
+            VectorPath p = piece;
+            p.id = layer.vector_data.next_path_id++;
+            dirty = unionVecBounds(dirty, vectorPathBounds(p));
+            at = paths.insert(at, std::move(p)) + 1;
+        }
+        break;
+    }
     case 7u: { // ReplaceLayerData
         layer.vector_data = rec.layerData;
         needFullRaster = true;
@@ -593,7 +929,7 @@ void Engine::commitVectorStroke(const CanvasRect& clearRect) {
         backend_->clearWet(clearRect);
     }
     applyVectorStroke(strokeLayerId_, strokeBrushSamples_, strokeBrush_, strokeParams_,
-                      strokeColor_, strokeOpacity_, strokeSymmetry_, true, backendReady());
+                      strokeColor_, strokeOpacity_, strokeSymmetry_, true, true, backendReady());
 }
 
 void Engine::applyVectorStroke(std::uint32_t layerId,
@@ -603,6 +939,7 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
                                std::uint32_t color,
                                float opacity,
                                const SymmetryOptions& sym,
+                               bool vectorCut,
                                bool recordUndo,
                                bool updateBackend) {
     const int idx = findLayerIndex(layerId);
@@ -624,6 +961,7 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
     bool changed = false;
 
     if (isEraser) {
+        vectorEraserSkipped_ = 0;
         const int branches = symBranchCountLocal(sym.mode, sym.radialCount);
         std::vector<std::pair<float, float>> poly;
         poly.reserve(samples.size());
@@ -635,8 +973,25 @@ void Engine::applyVectorStroke(std::uint32_t layerId,
                 poly.emplace_back(ox, oy);
             }
             const float r = std::max(1.0f, params.baseRadius * 0.85f);
+            std::vector<VectorPath> pieces;
+            const EraserStroke shape(vectorCut ? poly : std::vector<std::pair<float, float>>{});
             for (auto it = layer.vector_data.paths.begin(); it != layer.vector_data.paths.end();) {
-                if (doesPolylineIntersectPath(poly, r, *it)) {
+                if (vectorCut && it->hasStroke() && it->nodes.size() >= 2u) {
+                    const EraserCut outcome = shape.cut(
+                        *it, r, pieces, kMaxVectorPathsPerLayer + 1u - layer.vector_data.paths.size());
+                    if (outcome != EraserCut::Cut) {
+                        if (outcome == EraserCut::TooComplex) ++vectorEraserSkipped_;
+                        ++it;
+                        continue;
+                    }
+                    dirty = unionVecBounds(dirty, vectorPathBounds(*it));
+                    it = layer.vector_data.paths.erase(it);
+                    for (VectorPath& piece : pieces) {
+                        piece.id = layer.vector_data.next_path_id++;
+                        it = layer.vector_data.paths.insert(it, std::move(piece)) + 1;
+                    }
+                    changed = true;
+                } else if (doesPolylineIntersectPath(poly, r, *it)) {
                     dirty = unionVecBounds(dirty, vectorPathBounds(*it));
                     it = layer.vector_data.paths.erase(it);
                     changed = true;
@@ -742,16 +1097,7 @@ int Engine::exportSvg(const char* path, int flags) {
                     if (inStroke && !curEligible) taintedLayers.insert(curBegin.layerId);
                     break;
                 case RecordType::STROKE_SAMPLES:
-                    if (inStroke && curEligible) {
-                        std::vector<StrokeSample> decoded;
-                        if (decodeStrokeSamples(rec.payload, decoded)) {
-                            for (const StrokeSample& s : decoded) {
-                                curSamples.push_back(BrushSample{s.x, s.y, s.t, s.pressure, s.tilt, s.orientation});
-                            }
-                        } else {
-                            curEligible = false;
-                        }
-                    }
+                    if (inStroke && curEligible) curEligible = appendJournalSamples(rec, curSamples);
                     break;
                 case RecordType::STROKE_CANCEL:
                     inStroke = false;
@@ -759,16 +1105,12 @@ int Engine::exportSvg(const char* path, int flags) {
                     break;
                 case RecordType::STROKE_END:
                     if (inStroke && curEligible && !curSamples.empty()) {
-                        const float widthPx = std::max(0.5f, curBegin.params.baseRadius * 2.0f);
-                        const VectorPath base = fitSamplesToVectorPath(
-                            curSamples, curBegin.color | 0xFF000000u, widthPx, curBegin.opacity, false);
+                        const VectorPath base = fitJournalStroke(curBegin, curSamples);
                         if (!base.nodes.empty()) {
                             const int branches = symBranchCountLocal(curBegin.symmetryMode, curBegin.symmetryRadialCount);
                             auto& dst = journalPathsByLayer[curBegin.layerId];
                             for (int b = 0; b < branches; ++b) {
-                                dst.push_back(transformVectorPathSym(base, curBegin.symmetryMode,
-                                                                     curBegin.symmetryCx, curBegin.symmetryCy,
-                                                                     curBegin.symmetryRadialCount, b));
+                                dst.push_back(journalStrokeBranch(base, curBegin, b));
                             }
                         }
                     }
@@ -993,6 +1335,7 @@ int Engine::exportSvg(const char* path, int flags) {
                         }
                         tileStore_->read(key, out);
                         applyLayerMask(key, out);
+                        if (node != nullptr) applyRelief(*node, tx, ty, out);
                     };
                     // Base groupe isolé : sa forme est le contenu composé du sous-arbre, comme à l'écran.
                     std::function<void(int, int, std::uint8_t*)> baseProjection = exportProjection(base);

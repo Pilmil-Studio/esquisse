@@ -266,6 +266,8 @@ data class EngineNode(
     val maskEnabled: Boolean = false,
     val maskDefault: Int = 255,
     val isVector: Boolean = false,
+    /** Relief d'empâtement affiché et déposé sur ce calque. */
+    val relief: Boolean = false,
 ) {
     fun toLayer(): EngineLayer =
         EngineLayer(id, name, opacity, blendMode, visible, alphaLock, clip, hasMask, isVector)

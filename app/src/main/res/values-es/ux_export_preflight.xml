@@ -1,0 +1,107 @@
+<resources>
+    <string name="ux_preflight_title">Control previo de exportación</string>
+    <string name="ux_preflight_action_export">Exportar</string>
+    <string name="ux_preflight_action_cancel">Cancelar</string>
+    <string name="ux_preflight_paper_toggle">Fondo de papel</string>
+    <string name="ux_preflight_section_format">Formato</string>
+    <string name="ux_preflight_section_output">Dimensiones y fondo</string>
+    <string name="ux_preflight_section_structure">Capas y límites</string>
+    <string name="ux_preflight_label_dimensions">Tamaño final</string>
+    <string name="ux_preflight_dim_rescaled">Reducido desde %1$d × %2$d px</string>
+    <string name="ux_preflight_dim_print">%1$d × %2$d mm · %3$d ppp</string>
+    <plurals name="ux_preflight_pages">
+        <item quantity="one">%1$d página</item>
+        <item quantity="other">%1$d páginas</item>
+    </plurals>
+    <string name="ux_preflight_label_background">Transparencia</string>
+    <string name="ux_preflight_paper_opaque_grain">Fondo de papel opaco (%1$s, grano conservado)</string>
+    <string name="ux_preflight_paper_opaque_smooth">Fondo de papel opaco (%1$s, sin grano)</string>
+    <string name="ux_preflight_paper_transparent">Fondo transparente, sin tono ni grano de papel</string>
+    <string name="ux_preflight_paper_psd">Capas transparentes; papel solo en la vista previa compuesta</string>
+    <string name="ux_preflight_paper_ora">Capas transparentes; papel conservado para Esquisse (%1$s)</string>
+    <string name="ux_preflight_paper_svg_fill">Fondo de papel liso (%1$s), sin textura de grano</string>
+    <string name="ux_preflight_impact_limited">Limitado</string>
+    <string name="ux_preflight_impact_flattened">Aplanado</string>
+    <string name="ux_preflight_impact_preserved">Conservado</string>
+    <plurals name="ux_preflight_summary_layers">
+        <item quantity="one">%1$d capa visible</item>
+        <item quantity="other">%1$d capas visibles</item>
+    </plurals>
+    <string name="ux_preflight_no_change">Capa única sin pérdida de estructura.</string>
+    <plurals name="ux_preflight_all_layers_flattened">
+        <item quantity="one">%1$d capa visible fusionada en una imagen</item>
+        <item quantity="other">%1$d capas visibles fusionadas en una imagen</item>
+    </plurals>
+    <plurals name="ux_preflight_vector_rasterized">
+        <item quantity="one">%1$d capa vectorial convertida en píxeles</item>
+        <item quantity="other">%1$d capas vectoriales convertidas en píxeles</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_preserved">
+        <item quantity="one">%1$d máscara editable conservada</item>
+        <item quantity="other">%1$d máscaras editables conservadas</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_flattened">
+        <item quantity="one">%1$d máscara activa aplanada en la imagen</item>
+        <item quantity="other">%1$d máscaras activas aplanadas en la imagen</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_baked_ora">
+        <item quantity="one">%1$d máscara activa aplicada a los píxeles de capa</item>
+        <item quantity="other">%1$d máscaras activas aplicadas a los píxeles de capa</item>
+    </plurals>
+    <plurals name="ux_preflight_masks_rasterized_svg">
+        <item quantity="one">%1$d capa con máscara rasterizada como PNG incrustado</item>
+        <item quantity="other">%1$d capas con máscara rasterizadas como PNG incrustado</item>
+    </plurals>
+    <plurals name="ux_preflight_group_masks_dropped_svg">
+        <item quantity="one">%1$d máscara de grupo ignorada en SVG</item>
+        <item quantity="other">%1$d máscaras de grupo ignoradas en SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_disabled_masks_dropped">
+        <item quantity="one">%1$d máscara desactivada no guardada</item>
+        <item quantity="other">%1$d máscaras desactivadas no guardadas</item>
+    </plurals>
+    <plurals name="ux_preflight_clipping_baked">
+        <item quantity="one">%1$d máscara de recorte aplicada a los píxeles</item>
+        <item quantity="other">%1$d máscaras de recorte aplicadas a los píxeles</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_preserved">
+        <item quantity="one">%1$d grupo conservado (profundidad máx. %2$d)</item>
+        <item quantity="other">%1$d grupos conservados (profundidad máx. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_groups_flattened">
+        <item quantity="one">%1$d grupo aplanado (profundidad máx. %2$d)</item>
+        <item quantity="other">%1$d grupos aplanados (profundidad máx. %2$d)</item>
+    </plurals>
+    <plurals name="ux_preflight_pass_through_ora">
+        <item quantity="one">%1$d grupo Transferir con opacidad reducida puede variar en otras aplicaciones</item>
+        <item quantity="other">%1$d grupos Transferir con opacidad reducida pueden variar en otras aplicaciones</item>
+    </plurals>
+    <plurals name="ux_preflight_svg_depth_exceeded">
+        <item quantity="one">%1$d elemento más allá de la profundidad %2$d omitido en SVG</item>
+        <item quantity="other">%1$d elementos más allá de la profundidad %2$d omitidos en SVG</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_omitted">
+        <item quantity="one">%1$d capa oculta excluida del archivo</item>
+        <item quantity="other">%1$d capas ocultas excluidas del archivo</item>
+    </plurals>
+    <plurals name="ux_preflight_hidden_included">
+        <item quantity="one">%1$d capa oculta incluida en el archivo</item>
+        <item quantity="other">%1$d capas ocultas incluidas en el archivo</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_preserved">
+        <item quantity="one">%1$d modo de fusión conservado</item>
+        <item quantity="other">%1$d modos de fusión conservados</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_flattened">
+        <item quantity="one">%1$d modo de fusión compuesto en la imagen</item>
+        <item quantity="other">%1$d modos de fusión compuestos en la imagen</item>
+    </plurals>
+    <plurals name="ux_preflight_blends_no_paper">
+        <item quantity="one">%1$d modo de fusión calculado sin el fondo de papel</item>
+        <item quantity="other">%1$d modos de fusión calculados sin el fondo de papel</item>
+    </plurals>
+    <plurals name="ux_preflight_blend_add_svg">
+        <item quantity="one">%1$d modo Añadir sustituido por Normal en SVG</item>
+        <item quantity="other">%1$d modos Añadir sustituidos por Normal en SVG</item>
+    </plurals>
+</resources>

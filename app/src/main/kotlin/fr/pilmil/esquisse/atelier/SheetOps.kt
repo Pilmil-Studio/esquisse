@@ -39,6 +39,7 @@ data class ImportOutcome(val sheet: FeuilletEntry?, val rc: Int, val warnings: S
 class SheetOps(
     private val repository: LibraryRepository,
     private val budget: MemoryBudgetResult,
+    private val budgetFlow: Flow<MemoryBudgetResult> = flowOf(budget),
 ) {
     /** Plus grand côté accepté à l'import : l'aire reste sous celle du budget, la taille passe `clampDimensionsToBudget` intacte. */
     private val importMaxSide: Int =
@@ -49,7 +50,7 @@ class SheetOps(
         AtelierCapabilities.of(deviceClass, budget)
 
     /** [capabilities] tenu à jour pendant la première session, quand la classe de l'appareil se précise. */
-    fun capabilitiesFlow(): Flow<AtelierCapabilities> = AtelierCapabilities.flow(flowOf(budget))
+    fun capabilitiesFlow(): Flow<AtelierCapabilities> = AtelierCapabilities.flow(budgetFlow)
 
     suspend fun importDocument(carnetId: String, src: File, title: String): ImportOutcome = withContext(Dispatchers.IO) {
         val sheet = repository.createFeuillet(carnetId, title) ?: return@withContext ImportOutcome(null, EsquisseConstants.ES_ERR_STATE, "")
@@ -120,6 +121,12 @@ class SheetOps(
             }
         }
 
+    /** Extrait une archive reçue dans un dossier temporaire ; [onUnpacked] le supprime après usage. */
+    suspend fun unpackPeerArchive(input: InputStream, staging: File, width: Int, height: Int): String =
+        withContext(Dispatchers.IO) {
+            JournalArchiveReader(repository).unpackPeer(input, staging) { w, h -> w == width && h == height }
+        }
+
     suspend fun prepareVariantSheet(
         from: FeuilletEntry,
         title: String,
@@ -162,7 +169,7 @@ class SheetOps(
 
     /** Refusé (false) tant qu'un autre feuillet du carnet dépend de celui-ci. */
     suspend fun discardSheet(sheet: FeuilletEntry): Boolean = withContext(Dispatchers.IO) {
-        repository.deleteFeuillet(sheet.carnetId, sheet.meta.id)
+        repository.trashFeuillet(sheet.carnetId, sheet.meta.id)
     }
 
     suspend fun dependentSheets(sheet: FeuilletEntry): List<FeuilletEntry> =

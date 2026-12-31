@@ -103,6 +103,7 @@ fun SelectionOverlay(
     mirror: Boolean,
     canvasW: Int,
     canvasH: Int,
+    fillPreviewColorArgb: Int? = null,
 ) {
     val context = LocalContext.current
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
@@ -182,19 +183,6 @@ fun SelectionOverlay(
         }
     }
 
-    // Même contour que les fourmis : le voile et le trait ne peuvent pas diverger.
-    val veilPath = remember(
-        selectionSupport, canvasToScreen, canvasW, canvasH, gesture, transformVersion,
-        controller.meshMode, controller.featherPx, exact,
-    ) {
-        if (selectionSupport == null || !exact || controller.meshMode || controller.featherPx > 0f) {
-            null
-        } else {
-            val operation = if (controller.model.inverted) PathOperation.Intersect else PathOperation.Difference
-            Path.combine(operation, canvasOutline(), toScreen(selectionSupport))
-        }
-    }
-
     val phaseState = if (reduced) {
         null
     } else {
@@ -210,7 +198,6 @@ fun SelectionOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Lectures forcées pour que le dessin dépende des versions.
             if (modelVersion < 0 || lassoVersion < 0 || transformVersion < 0) return@Canvas
-            if (veilPath != null) drawPath(veilPath, Color.Black.copy(alpha = 0.18f))
             val dash = 8.dp.toPx()
             val phase = (phaseState?.value ?: 0f) * dash
             drawAnts(antsPath, dash, phase)
@@ -222,8 +209,24 @@ fun SelectionOverlay(
                     val p = project(lasso.x(i), lasso.y(i))
                     if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
                 }
+                val previewFill = when (controller.autoAction) {
+                    SelectionAutoAction.FILL -> fillPreviewColorArgb?.let { Color(it).copy(alpha = 0.35f) }
+                    SelectionAutoAction.ERASE -> EsquisseColors.StudioDanger.copy(alpha = 0.30f)
+                    SelectionAutoAction.SELECT -> null
+                }
+                if (previewFill != null && lasso.count > 2) {
+                    val closed = Path().apply {
+                        addPath(path)
+                        close()
+                    }
+                    drawPath(closed, previewFill)
+                }
                 // Fermeture indiquée par le trait pointillé vers le point de départ.
-                drawAnts(path, dash, 0f)
+                if (controller.autoAction == SelectionAutoAction.FILL && fillPreviewColorArgb != null) {
+                    drawPath(path, Color(fillPreviewColorArgb), style = Stroke(width = 2.dp.toPx()))
+                } else {
+                    drawAnts(path, dash, 0f)
+                }
                 val first = project(lasso.x(0), lasso.y(0))
                 val last = project(lasso.x(lasso.count - 1), lasso.y(lasso.count - 1))
                 drawLine(Color(0x99FFFFFF), last, first, strokeWidth = 1.dp.toPx())

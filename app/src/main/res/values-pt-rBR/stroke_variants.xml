@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_keep_label">Opacidade mantida</string>
+    <string name="stroke_keep_none">Nenhuma</string>
+    <string name="stroke_remove">Remover</string>
+    <string name="stroke_fade">Atenuar</string>
+    <string name="stroke_alpha_locked">O alfa desta camada está bloqueado: a transparência mudaria.</string>
+    <string name="fb_step_faded_fmt">Traço da etapa %1$d atenuado</string>
+    <string name="variant_name_title">Nova variante</string>
+    <string name="variant_name_label">Nome</string>
+    <string name="variant_name_create">Criar</string>
+    <string name="variants_compare_explain">Comparar sobrepõe a outra versão em transparência, só na tela. Nada é alterado.</string>
+    <string name="variants_size_total_fmt">Todas as versões: %1$s</string>
+</resources>

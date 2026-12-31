@@ -1,5 +1,7 @@
 #include "render_cpu/CpuRenderBackend.hpp"
 
+#include "core/Mosaic.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -133,6 +135,7 @@ bool CpuRenderBackend::init(int canvasW, int canvasH) {
     activeClipped_ = false;
     clipBaseAlpha_.clear();
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     finalTileBuf_.clear();
@@ -190,6 +193,7 @@ void CpuRenderBackend::release() {
     activeOpacity_ = 255;
     activeClipped_ = false;
     finalMode_ = false;
+    activeBlendMode_ = BlendMode::Normal;
     finalTx_ = 0;
     finalTy_ = 0;
     hasPrevDirectDab_ = false;
@@ -412,11 +416,12 @@ void CpuRenderBackend::clearWet(const CanvasRect& r) {
     }
 }
 
-void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb) const noexcept {
+void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16,
+                                       const std::uint32_t* argb) const noexcept {
     if (wetU16 == 0) {
         return;
     }
-    if (!style_.erase && style_.pigment) {
+    if (!style_.erase && (style_.pigment || style_.spectral)) {
         const float wetNorm = static_cast<float>(wetU16) / 65535.0f;
         const float t = wetNorm * std::clamp(style_.opacity, 0.0f, 1.0f);
         if (t <= 0.0f) {
@@ -426,7 +431,7 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
         std::uint8_t sg = 0;
         std::uint8_t sb = 0;
         unpackColorRgb(argb != nullptr ? *argb : style_.rgba, sr, sg, sb);
-        pixel_math::blendPigment(rgba, sr, sg, sb, t, style_.alphaLock);
+        (style_.spectral ? pixel_math::blendSpectral : pixel_math::blendPigment)(rgba, sr, sg, sb, t, style_.alphaLock);
         return;
     }
     const std::uint8_t wetValue = pixel_math::wetToByte(wetU16);
@@ -441,7 +446,13 @@ void CpuRenderBackend::applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16,
     if (style_.erase) {
         // Gomme verrouillée en alpha : sans effet sur l'alpha (ni sur le RVB prémultiplié).
         if (!style_.alphaLock) {
-            pixel_math::blendErase(rgba, a);
+            if (style_.grainLift && !paperGrain_.empty()) {
+                const auto g = paperGrain_[static_cast<std::size_t>(y & 255) * 256u + static_cast<std::size_t>(x & 255)];
+                pixel_math::blendErase(rgba, pixel_math::floatToByte(pixel_math::grainLift(
+                    static_cast<float>(g) / 255.0f, static_cast<float>(a) / 255.0f)));
+            } else {
+                pixel_math::blendErase(rgba, a);
+            }
         }
         return;
     }
@@ -472,10 +483,10 @@ void CpuRenderBackend::applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std:
                                                     static_cast<std::size_t>(x)) * 3u;
         const std::uint32_t argb = 0xFF000000u | (static_cast<std::uint32_t>(rgb[0]) << 16) |
                                    (static_cast<std::uint32_t>(rgb[1]) << 8) | rgb[2];
-        applyWetToPixel(rgba, wetU16, &argb);
+        applyWetToPixel(rgba, x, y, wetU16, &argb);
         return;
     }
-    applyWetToPixel(rgba, wetU16);
+    applyWetToPixel(rgba, x, y, wetU16);
 }
 
 void CpuRenderBackend::setSelectionActive(bool active) {
@@ -881,7 +892,7 @@ void CpuRenderBackend::finalTileBegin(int tx, int ty) {
             }
             for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
             if (act[0] || act[1] || act[2] || act[3]) {
-                pixel_math::blendSourceOver(px, act[0], act[1], act[2], act[3]);
+                pixel_math::blendMode(activeBlendMode_, px, act[0], act[1], act[2], act[3]);
             }
             std::memcpy(finalTileBuf_.data() + dstIdx, px, kTileChannels);
         }
@@ -1213,7 +1224,14 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
                 const auto idx = static_cast<std::size_t>(iy) * canvasW_ + ix;
                 cFlow = pixel_math::mul255(cFlow, clipBaseAlpha_.empty() ? 0u : clipBaseAlpha_[idx]);
             }
-            const std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            std::uint8_t a = pixel_math::mul255(cFlow, opByte);
+            if (style_.erase && style_.grainLift && !paperGrain_.empty()) {   // comme à la fusion
+                const auto g = paperGrain_[static_cast<std::size_t>(iy & 255) * 256u + static_cast<std::size_t>(ix & 255)];
+                const auto removed = pixel_math::mul255(cFlow, pixel_math::floatToByte(style_.opacity));
+                a = pixel_math::mul255(pixel_math::floatToByte(pixel_math::grainLift(
+                                           static_cast<float>(g) / 255.0f, static_cast<float>(removed) / 255.0f)),
+                                       activeOpacity_);
+            }
             if (a == 0) {
                 continue;
             }
@@ -1221,6 +1239,11 @@ void CpuRenderBackend::drawScreenOnlyDab(const Dab& dab, const double invView[9]
             if (cloneStroke_) {
                 sampleClonePixel(static_cast<float>(ix) + 0.5f + cloneOffsetX_,
                                  static_cast<float>(iy) + 0.5f + cloneOffsetY_, src);
+            }
+            if (options_.negative) {
+                for (int c = 0; c < 3; ++c) {
+                    src[c] = static_cast<std::uint8_t>(src[3] - std::min(src[c], src[3]));
+                }
             }
             std::uint8_t* dst = screen_.data() + (rowIdx + static_cast<std::size_t>(sx)) * kTileChannels;
             pixel_math::blendSourceOver(dst, pixel_math::mul255(src[0], a), pixel_math::mul255(src[1], a),
@@ -1343,17 +1366,32 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
         return;
     }
 
+    // Motif raccordable : la feuille et ses voisines. Le redessin partiel couvre le rectangle sale de chaque copie.
+    const MosaicCopies mosaic = mosaicCopies(tileMode_, canvasW_, canvasH_);
+    const bool wrapX = pixel_math::tileWrapsX(tileMode_);
+    const bool wrapY = pixel_math::tileWrapsY(tileMode_);
     int sx0 = 0;
     int sy0 = 0;
     int sx1 = screenW_;
     int sy1 = screenH_;
     if (!dirty.empty()) {
-        computeScreenBounds(viewMat,
-                            static_cast<double>(dirty.x0),
-                            static_cast<double>(dirty.y0),
-                            static_cast<double>(dirty.x1),
-                            static_cast<double>(dirty.y1),
-                            screenW_, screenH_, sx0, sy0, sx1, sy1);
+        sx0 = screenW_;
+        sy0 = screenH_;
+        sx1 = 0;
+        sy1 = 0;
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto [dx, dy] = mosaic.offsets[static_cast<std::size_t>(i)];
+            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            computeScreenBounds(viewMat, static_cast<double>(dirty.x0 + dx), static_cast<double>(dirty.y0 + dy),
+                                static_cast<double>(dirty.x1 + dx), static_cast<double>(dirty.y1 + dy),
+                                screenW_, screenH_, x0, y0, x1, y1);
+            if (x0 < x1 && y0 < y1) {
+                sx0 = std::min(sx0, x0);
+                sy0 = std::min(sy0, y0);
+                sx1 = std::max(sx1, x1);
+                sy1 = std::max(sy1, y1);
+            }
+        }
     }
     if (sx0 >= sx1 || sy0 >= sy1) {
         return;
@@ -1380,6 +1418,13 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
             double cx = 0.0;
             double cy = 0.0;
             transformPoint(invView, sxCenter, syCenter, cx, cy);
+            // Une copie voisine montre le même point de toile que la feuille.
+            if (wrapX && cx >= -canvasW_ && cx < 2.0 * canvasW_) {
+                cx -= std::floor(cx / canvasW_) * canvasW_;
+            }
+            if (wrapY && cy >= -canvasH_ && cy < 2.0 * canvasH_) {
+                cy -= std::floor(cy / canvasH_) * canvasH_;
+            }
             const int ix = static_cast<int>(std::floor(cx));
             const int iy = static_cast<int>(std::floor(cy));
 
@@ -1414,9 +1459,10 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         pixel_math::blendSourceOver(pixel, lp[0], lp[1], lp[2], lp[3]);
                     }
                 } else {
-                    // below
+                    // below (posé avec l'actif quand celui-ci a un mode de fusion : il se fusionne sur below seul)
                     const std::uint8_t* bPx = below_.data() + rgbaIdx;
-                    if (bPx[0] || bPx[1] || bPx[2] || bPx[3]) {
+                    const bool blendActive = activeBlendMode_ != BlendMode::Normal;
+                    if (!blendActive && (bPx[0] || bPx[1] || bPx[2] || bPx[3])) {
                         pixel_math::blendSourceOver(pixel, bPx[0], bPx[1], bPx[2], bPx[3]);
                     }
 
@@ -1440,7 +1486,13 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         }
                     }
                     for (auto& channel : act) channel = pixel_math::mul255(channel, activeOpacity_);
-                    if (act[0] || act[1] || act[2] || act[3]) {
+                    if (blendActive) {
+                        std::uint8_t merged[4] = {bPx[0], bPx[1], bPx[2], bPx[3]};
+                        if (act[0] || act[1] || act[2] || act[3]) {
+                            pixel_math::blendMode(activeBlendMode_, merged, act[0], act[1], act[2], act[3]);
+                        }
+                        pixel_math::blendSourceOver(pixel, merged[0], merged[1], merged[2], merged[3]);
+                    } else if (act[0] || act[1] || act[2] || act[3]) {
                         pixel_math::blendSourceOver(pixel, act[0], act[1], act[2], act[3]);
                     }
 
@@ -1473,6 +1525,11 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
                         pixel[c] = pixel_math::floatToByte(static_cast<float>(pixel[c]) / 255.0f * k);
                     }
                 }
+                if (options_.negative) {
+                    for (int c = 0; c < 3; ++c) {
+                        pixel[c] = static_cast<std::uint8_t>(255 - pixel[c]);
+                    }
+                }
             }
 
             std::uint8_t* out = screen_.data() + (dstRow + static_cast<std::size_t>(sx)) * kTileChannels;
@@ -1490,11 +1547,18 @@ void CpuRenderBackend::present(const float view[9], const CanvasRect& dirty,
         std::vector<Dab> copies;
         std::vector<std::uint32_t> indices;
         for (int i = 0; i < nScreenOnly; ++i) {
-            copies.clear();
-            indices.clear();
             pixel_math::appendWrappedDabs(screenOnlyDabs[i], 0u, canvasW_, canvasH_, tileMode_, copies, indices);
-            for (const Dab& copy : copies) {
-                drawScreenOnlyDab(copy, invView, viewMat, sx0, sy0, sx1, sy1);
+        }
+        for (int i = 0; i < mosaic.count; ++i) {
+            const auto [dx, dy] = mosaic.offsets[static_cast<std::size_t>(i)];
+            double copyView[9]{};
+            double copyInv[9]{};
+            mosaicView(viewMat, dx, dy, copyView);
+            if (!invertMat3(copyView, copyInv)) {
+                continue;
+            }
+            for (const Dab& dab : copies) {
+                drawScreenOnlyDab(dab, copyInv, copyView, sx0, sy0, sx1, sy1);
             }
         }
         cloneOffsetX_ = savedX;
@@ -1540,8 +1604,11 @@ void CpuRenderBackend::setExtendedBrushDynamics(const BrushParams& params, std::
     dualTipScale_ = std::clamp(params.dualTipScale, 0.1f, 4.0f);
     dualTipStrength_ = std::clamp(params.dualTipStrength, 0.0f, 1.0f);
     strokeSeed_ = seed;
-    colourJitterParams_ = params;
-    colourJitter_ = params.hueJitter > 0.0f || params.satJitter > 0.0f || params.lightJitter > 0.0f;
+    dualGrain_ = std::clamp(params.dualGrain, 0.0f, 1.0f);
+    dualGrainScale_ = std::clamp(params.dualGrainScale, 0.25f, 8.0f);
+    colourJitterParams_ = colourAmplitudes(params);
+    colourJitter_ = colourJitterParams_.hueJitter > 0.0f || colourJitterParams_.satJitter > 0.0f ||
+                    colourJitterParams_.lightJitter > 0.0f;
 }
 
 float CpuRenderBackend::sampleBitmapTip(std::int32_t id, const Dab& dab, float dx, float dy) const noexcept {
@@ -1600,7 +1667,12 @@ float CpuRenderBackend::computeDabCoverage(const Dab& dab, const pixel_math::Dab
         dual.radius = std::max(0.5f, dab.radius * dualTipScale_);
         const pixel_math::DabFrame dualFrame = pixel_math::makeDabFrame(dual);
         const float dualDist = pixel_math::dabDistance(dualFrame, dx, dy);
-        const float dualCov = pixel_math::dabCoverage(dualDist, dual.radius, style_.hardness);
+        float dualCov = pixel_math::dabCoverage(dualDist, dual.radius, style_.hardness);
+        if (dualGrain_ > 0.0f) {
+            const float grain = samplePaperGrain(static_cast<double>(dab.x + dx) / dualGrainScale_,
+                                                 static_cast<double>(dab.y + dy) / dualGrainScale_);
+            dualCov *= (1.0f - dualGrain_) + dualGrain_ * grain;
+        }
         cov *= (1.0f - dualTipStrength_) + dualTipStrength_ * dualCov;
     }
     return cov;
