@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">자간</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">가져오기</string>
+    <string name="brush_choose_export">내보내기</string>
+    <string name="brush_choose_all">전체</string>
+    <string name="brush_choose_none">해제</string>
+    <string name="brush_choose_count">%1$d개 선택 · 최대 %2$d개</string>
+    <string name="brush_pack_export">팩 내보내기</string>
+    <string name="brush_pack_exported">브러시 팩을 내보냈습니다</string>
+    <string name="brush_pack_failed">팩을 내보내지 못했습니다</string>
+    <string name="journal_error_font">이 시트에 텍스트 레이어의 글꼴이 없습니다</string>
+    <string name="brush_pack_missing_tip">브러시 팁이 없어 팩을 내보내지 않았습니다: %1$s</string>
+</resources>

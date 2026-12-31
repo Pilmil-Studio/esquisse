@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
+import fr.pilmil.esquisse.engine.LinkableLayer
 import fr.pilmil.esquisse.library.FeuilletEntry
 import fr.pilmil.esquisse.library.VariantNode
 import fr.pilmil.esquisse.library.sheetDiskBytes
@@ -90,6 +91,9 @@ fun VariantsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onBoardExport: ((java.io.File) -> Unit)? = null,
+    onRenderPreview: (suspend (FeuilletEntry) -> Bitmap?)? = null,
+    onLoadLayers: (suspend (FeuilletEntry) -> List<LinkableLayer>)? = null,
+    onTransferLayer: ((FeuilletEntry, LinkableLayer, String) -> Unit)? = null,
 ) {
     val thumbs = remember { mutableStateMapOf<String, Bitmap>() }
     val sizes = remember { mutableStateMapOf<String, Long>() }
@@ -116,9 +120,36 @@ fun VariantsPanel(
     var adopting by remember { mutableStateOf<FeuilletEntry?>(null) }
     val byId = remember(tree) { tree.associate { it.entry.meta.id to it.entry } }
     var boardOpen by remember { mutableStateOf(false) }
+    var sideBySideOpen by remember { mutableStateOf(false) }
+    var transferSource by remember { mutableStateOf<FeuilletEntry?>(null) }
     val root = tree.firstOrNull()?.entry
     if (boardOpen && root != null && onBoardExport != null) {
         VariantBoardDialog(root, tree.map { it.entry }, onBoardExport) { boardOpen = false }
+    }
+    if (sideBySideOpen && tree.size > 1) {
+        VariantSideBySideDialog(
+            variants = tree.map { it.entry },
+            currentId = currentId,
+            onDismiss = { sideBySideOpen = false },
+            onRenderPreview = onRenderPreview,
+            onLoadLayers = onLoadLayers,
+            onTransferLayer = onTransferLayer,
+        )
+    }
+    transferSource?.let { src ->
+        if (onLoadLayers != null && onTransferLayer != null) {
+            val label = branchLabel(src)
+            VariantTransferLayerDialog(
+                source = src,
+                branchName = label,
+                onLoadLayers = onLoadLayers,
+                onPick = { layer ->
+                    transferSource = null
+                    onTransferLayer(src, layer, label)
+                },
+                onDismiss = { transferSource = null },
+            )
+        }
     }
 
 
@@ -139,6 +170,9 @@ fun VariantsPanel(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() },
                 )
+                if (tree.size > 1) {
+                    AtelierChip(stringResource(R.string.variants_side_by_side), sideBySideOpen, onClick = { sideBySideOpen = true })
+                }
                 if (onBoardExport != null && tree.size > 1) {
                     AtelierChip(stringResource(R.string.variant_board), boardOpen, onClick = { boardOpen = true })
                 }
@@ -220,6 +254,9 @@ fun VariantsPanel(
                         ) {
                             AtelierChip(stringResource(R.string.variants_open), false) { actions.onOpen(e) }
                             AtelierChip(stringResource(R.string.variants_compare), false) { actions.onTrace(e) }
+                            if (onLoadLayers != null && onTransferLayer != null) {
+                                AtelierChip(stringResource(R.string.variants_transfer_layer), false) { transferSource = e }
+                            }
                             if (e.meta.isVariant) {
                                 AtelierChip(stringResource(R.string.variants_delete), false) { deleting = e }
                             }

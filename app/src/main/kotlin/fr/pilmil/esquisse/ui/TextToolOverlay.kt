@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.pilmil.esquisse.R
 import fr.pilmil.esquisse.engine.TextLayerInfo
@@ -87,6 +88,8 @@ data class TextToolState(
     val argb: Int? = null,
     /** Police importée ([ImportedFont.id]) ; `null` = police livrée désignée par [fontIndex]. */
     val importedFontId: String? = null,
+    /** Espacement des lettres, en fraction de la taille. */
+    val letterSpacing: Float = 0f,
 ) {
     val fontId: String get() = importedFontId ?: TEXT_FONTS.getOrElse(fontIndex) { TEXT_FONTS[0] }.assetName
 
@@ -100,7 +103,7 @@ data class TextToolState(
 
     fun toLayerInfo(activeArgb: Int) = TextLayerInfo(
         x = canvasX, y = canvasY, fontPx = fontSizePx, angleDeg = angleDeg,
-        argb = argb ?: activeArgb, align = align, fontId = fontId, text = text,
+        argb = argb ?: activeArgb, align = align, fontId = fontId, text = text, letterSpacing = letterSpacing,
     )
 
     companion object {
@@ -116,6 +119,7 @@ data class TextToolState(
             canvasY = info.y,
             editingLayerId = id,
             argb = info.argb,
+            letterSpacing = info.letterSpacing,
             // Une police importée n'est pas dans la liste livrée : sans cela, valider la remplacerait par la première.
             importedFontId = info.fontId.takeIf(FontCatalog::isImportedId),
         )
@@ -218,6 +222,7 @@ fun TextPlacementOverlay(
                 fontFamily = family,
                 fontWeight = weight,
                 textAlign = align,
+                letterSpacing = state.letterSpacing.em,
                 modifier = Modifier.padding(start = offsetDp.x.coerceAtLeast(0f).dp, top = offsetDp.y.coerceAtLeast(0f).dp),
             )
         }
@@ -317,6 +322,17 @@ fun TextToolBar(
                 range = 16f..240f,
                 onValueChange = { onChange(state.copy(fontSizePx = it)) },
             )
+            // Le texte rendu directement dans les pixels n'a pas d'espacement : le réglage suit le calque modifiable.
+            if (state.editable || state.editingLayerId >= 0) {
+                val percent = (state.letterSpacing * 100f).roundToInt()
+                LabeledBrushSlider(
+                    label = stringResource(R.string.text_spacing_label),
+                    valueText = stringResource(R.string.text_spacing, percent),
+                    value = state.letterSpacing,
+                    range = -0.1f..0.5f,
+                    onValueChange = { onChange(state.copy(letterSpacing = (it * 100f).roundToInt() / 100f)) },
+                )
+            }
             Row {
                 listOf(
                     Triple(Icons.AutoMirrored.Filled.FormatAlignLeft, R.string.text_align_left, 0),

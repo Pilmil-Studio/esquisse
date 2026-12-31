@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_spacing_label">Jarak antarhuruf</string>
+    <string name="text_spacing">%1$d %%</string>
+    <string name="brush_choose_import">Impor</string>
+    <string name="brush_choose_export">Ekspor</string>
+    <string name="brush_choose_all">Semua</string>
+    <string name="brush_choose_none">Kosongkan</string>
+    <string name="brush_choose_count">%1$d dipilih · maks. %2$d</string>
+    <string name="brush_pack_export">Ekspor paket</string>
+    <string name="brush_pack_exported">Paket kuas diekspor</string>
+    <string name="brush_pack_failed">Ekspor paket gagal</string>
+    <string name="journal_error_font">Font pada lapisan teks tidak ada di lembar ini</string>
+    <string name="brush_pack_missing_tip">Ujung kuas hilang, paket tidak diekspor: %1$s</string>
+</resources>

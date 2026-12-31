@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_guide_parallel">平行線</string>
+    <string name="shape_guide_speed">流線</string>
+    <string name="shape_guide_focus_handle">中心を移動</string>
+    <string name="persp_trace">2本の線</string>
+    <string name="persp_trace_hint">点 %1$d：2本中 %2$d 本目の線を引く。</string>
+    <string name="persp_trace_parallel">2本の線がほぼ平行です。2本目を引き直してください。</string>
+    <string name="shape_guide_section">描画ガイド</string>
+</resources>

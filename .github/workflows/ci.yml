@@ -33,6 +33,12 @@ jobs:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: ctest --test-dir build --output-on-failure -j4 -E "Stress100k"
+      - name: Parité CPU / GLES (catalogue commun avec Metal)
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ESQ_PARITY_REQUIRE_GPU: "1"
+        run: ctest --test-dir build -R '/GlesParity\.' -V
       - name: Banc de régularité de la pointe (diagnostic)
         if: always()
         env:

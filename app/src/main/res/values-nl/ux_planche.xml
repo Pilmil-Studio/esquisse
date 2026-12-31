@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">Afbeeldingen toevoegen</string>
+    <string name="planche_board">Alles tonen</string>
+    <string name="planche_single">Eén afbeelding</string>
+    <string name="planche_remove">Deze afbeelding verwijderen</string>
+    <string name="planche_image">Afbeelding %1$d</string>
+    <string name="planche_full">Het bord bevat %1$d afbeeldingen</string>
+    <string name="planche_contact">Contactblad</string>
+    <string name="planche_vignette">Leesbaarheidsminiatuur</string>
+</resources>

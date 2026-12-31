@@ -49,6 +49,7 @@ public:
     void uploadClipBaseTile(int tx, int ty, const std::uint8_t* pixels) override;
 
     void setFinalMode(bool enabled) override;
+    void setActiveBlendMode(BlendMode mode) override { activeBlendMode_ = mode; }
     void finalTileBegin(int tx, int ty) override;
     void finalTileApply(const std::uint8_t* pixels, float opacity, BlendMode mode,
                         const std::uint8_t* clipBase) override;
@@ -172,7 +173,7 @@ private:
     bool sampleLifted(double cx, double cy, std::uint8_t out[4]) const noexcept;
     std::vector<std::uint8_t>& compositeBuffer(Composite which) noexcept;
     // argb non nul : couleur du pixel à la place de celle du style (gigue de couleur).
-    void applyWetToPixel(std::uint8_t* rgba, std::uint16_t wetU16, const std::uint32_t* argb = nullptr) const noexcept;
+    void applyWetToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16, const std::uint32_t* argb = nullptr) const noexcept;
     // Applique le trait en cours au pixel (x, y) : clonage, couleur de gigue ou couleur unie. Même calcul à la fusion et
     // à l'affichage, pour que rien ne change au lever.
     void applyStrokeToPixel(std::uint8_t* rgba, int x, int y, std::uint16_t wetU16) const noexcept;
@@ -215,6 +216,7 @@ private:
     std::vector<std::uint8_t> clipBaseAlpha_;
 
     bool finalMode_ = false;
+    BlendMode activeBlendMode_ = BlendMode::Normal;
     int finalTx_ = 0;
     int finalTy_ = 0;
     std::vector<std::uint8_t> finalTileBuf_;
@@ -243,6 +245,8 @@ private:
     std::int32_t dualTipShape_ = -1;
     float dualTipScale_ = 1.0f;
     float dualTipStrength_ = 0.0f;
+    float dualGrain_ = 0.0f;
+    float dualGrainScale_ = 1.0f;
     std::uint64_t strokeSeed_ = 0;
     // Gigue de couleur H/S/L : couleur moyenne pondérée du masque humide, RVB par pixel (alloué seulement avec gigue).
     BrushParams colourJitterParams_{};

@@ -1,5 +1,8 @@
 #include "brush/StrokeBuilder.hpp"
 
+#include "innovations/PcStudioTools.hpp"
+#include "innovations/PigmentPhysics.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -134,6 +137,11 @@ Vec2 evalCentripetalCatmullRom(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float u) noex
     return lerpPt(b1, b2, t1, t2, t);
 }
 
+// Temps mis à parcourir un diamètre : ce que le tampon « reste » sur place.
+std::uint32_t dwellMs(float radius, float pxPerMs) noexcept {
+    return static_cast<std::uint32_t>(std::min(800.0f, 2.0f * radius / std::max(pxPerMs, 0.001f)));
+}
+
 template <class Samples>
 Vec2 resolvePrevControlPoint(const Samples& samples, std::size_t segIndex) noexcept {
     const Vec2 p1{samples[segIndex].x, samples[segIndex].y};
@@ -222,6 +230,28 @@ void StrokeBuilder::colourJitterBytes(const BrushParams& params, Rng& rng, std::
     }
     for (int i = 0; i < 3; ++i) {
         out[i] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(rng.nextSigned() * 127.0f)));
+    }
+}
+
+void StrokeBuilder::dabColour(Rng& rng, float pressure, float tilt, float speed,
+                              std::uint8_t out[3]) const noexcept {
+    if (!colourDynamics_) {
+        colourJitterBytes(params_, rng, out);
+        return;
+    }
+    const float jitter[3] = {params_.hueJitter, params_.satJitter, params_.lightJitter};
+    // Ne tire que si la gigue par tampon tirait déjà : les réglages de couleur ne déplacent aucun tampon.
+    float dab[3] = {0.0f, 0.0f, 0.0f};
+    if (jitter[0] > 0.0f || jitter[1] > 0.0f || jitter[2] > 0.0f) {
+        for (float& v : dab) v = rng.nextSigned();
+    }
+    const float p = std::clamp(pressure, 0.0f, 1.0f);
+    const float t = std::clamp(tilt / (0.5f * kPi), 0.0f, 1.0f);
+    for (std::size_t c = 0; c < 3; ++c) {
+        const float shift = jitter[c] * dab[c] + strokeShift_[c] * params_.strokeColour[c] +
+                            params_.pressureColour[c] * p + params_.tiltColour[c] * t + params_.speedColour[c] * speed;
+        const float v = colourAmps_[c] > 0.0f ? std::clamp(shift / colourAmps_[c], -1.0f, 1.0f) : 0.0f;
+        out[c] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(v * 127.0f)));
     }
 }
 
@@ -314,6 +344,13 @@ void StrokeBuilder::begin(const BrushParams& params, std::uint64_t seed) {
     committedDabs_.clear();
     state_ = SegmentState{};
     state_.rng = Rng(seed);
+    colourDynamics_ = hasColourDynamics(params);
+    if (colourDynamics_) {
+        Rng stroke(seed ^ 0x5354524f4b45434cULL);
+        for (float& v : strokeShift_) v = stroke.nextSigned();
+        const BrushParams amp = colourAmplitudes(params);
+        colourAmps_ = {amp.hueJitter, amp.satJitter, amp.lightJitter};
+    }
     nextSegmentToCommit_ = 0;
     attack_ = Attack{};
     attack_.lenPx = params.taperLengthPx * 1.5f;   // provisoire (= départ lent) tant que la vitesse n'est pas connue
@@ -327,9 +364,12 @@ Dab StrokeBuilder::firstDab(const BrushSample& s0, const Attack& attack, Rng& rn
     float flow = mapFlow(params_, s0.pressure);
     const float aspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
     float angle = (aspect < 1.0f && params_.tiltResponse <= 0.0f) ? params_.fixedAngle : s0.orientation;
+    if (params_.dryAccumulation) {
+        flow *= DryAccumulation::dwellFactor(0);
+    }
     applyJitter(params_, rng, radius, flow, x, y, angle);
     Dab dab{x, y, radius, flow, angle, aspect, static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
-    colourJitterBytes(params_, rng, dab.colourJitter);
+    dabColour(rng, s0.pressure, s0.tilt, 0.0f, dab.colourJitter);
     tiltK = tiltFactor(params_, s0.tilt);
     return dab;
 }
@@ -357,16 +397,25 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
 
     const float fixedAspect = std::clamp(params_.fixedAspect, 0.05f, 1.0f);
     const bool useFixedAngle = (fixedAspect < 1.0f && params_.tiltResponse <= 0.0f);
+    // Même échelle que l'attaque du trait : 0,15 à 1,5 px de toile par ms.
+    const float speed = !colourDynamics_
+        ? 0.0f
+        : std::clamp((chord / std::max(1.0f, s2.t - s1.t) - 0.15f) / (1.5f - 0.15f), 0.0f, 1.0f);
+
+    const float pxPerMs = params_.dryAccumulation ? chord / std::max(1.0f, s2.t - s1.t) : 0.0f;
 
     auto emit = [&](float x, float y, float radius, float flow, float angle,
-                    float arcPos, float timeMs, float tiltK) {
+                    float arcPos, float timeMs, float tiltK, float pressure, float tilt) {
         if (useFixedAngle) {
             angle = params_.fixedAngle;
+        }
+        if (params_.dryAccumulation) {
+            flow *= DryAccumulation::dwellFactor(dwellMs(radius, pxPerMs));
         }
         applyJitter(params_, state.rng, radius, flow, x, y, angle);
         Dab dab{x, y, radius, flow, angle, fixedAspect,
                 static_cast<std::uint8_t>(params_.tipShape), {0, 0, 0}};
-        colourJitterBytes(params_, state.rng, dab.colourJitter);
+        dabColour(state.rng, pressure, tilt, speed, dab.colourJitter);
         if (outInternal != nullptr) {
             outInternal->push_back(InternalDab{dab, arcPos, timeMs, tiltK});
         }
@@ -412,9 +461,10 @@ void StrokeBuilder::evaluateSegment(const SampleView& samples, const Attack& att
                 const float dabAngle = lerpAngle(prevAngle, angle, alpha);
                 const float dabX = prevX + (pt.x - prevX) * alpha;
                 const float dabY = prevY + (pt.y - prevY) * alpha;
-                const float dabTiltK = tiltFactor(params_, prevTilt + (tilt - prevTilt) * alpha);
+                const float dabTilt = prevTilt + (tilt - prevTilt) * alpha;
+                const float dabTiltK = tiltFactor(params_, dabTilt);
 
-                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime, dabTiltK);
+                emit(dabX, dabY, dabR, dabFlow, dabAngle, dabArc, dabTime, dabTiltK, dabP, dabTilt);
 
                 remainingPhase -= needPhase;
                 baseAlpha = alpha;
@@ -497,6 +547,30 @@ void StrokeBuilder::preview(const BrushSample* extra, int n,
     if (view.size() >= 2 && nextSeg == view.size() - 2) {
         SegmentState tempState = state;
         evaluateSegment(view, attack, nextSeg, true, tempState, nullptr, &outProvisional);
+    }
+}
+
+// Effile la toute fin d'un geste levé en mouvement. Borné à ce qui a été tracé dans les 80 dernières ms (à peine
+// affiché : pas de saut visible) et à 6 rayons ; un doigt immobile avant la levée ne garde aucun tampon dans la fenêtre.
+void StrokeBuilder::applyLiftTaper(std::vector<InternalDab>& dabs) const {
+    if (dabs.empty()) {
+        return;
+    }
+    const float since = samples_.back().t - 80.0f;
+    const float from = dabs.back().arcPos - 6.0f * params_.baseRadius;
+    std::size_t first = dabs.size();
+    while (first > 0 && dabs[first - 1].timeMs >= since && dabs[first - 1].arcPos >= from) {
+        --first;
+    }
+    const std::size_t count = dabs.size() - first;
+    if (count < 2) {
+        return;
+    }
+    std::vector<InkPoint> ramp(count);
+    LiftOffTaper::applyTailTaper(ramp, static_cast<int>(count), 1.0f - 0.9f * std::min(params_.liftTaper, 1.0f));
+    for (std::size_t i = 0; i < count; ++i) {
+        float& r = dabs[first + i].dab.radius;
+        r = std::max(std::min(r, 0.75f), r * ramp[i].pressure);
     }
 }
 
@@ -612,6 +686,10 @@ void StrokeBuilder::finish(std::vector<Dab>& all) {
                 idab.dab.flow = std::clamp(baseF * (0.20f + 0.80f * taper), 0.03f, 1.0f);
             }
         }
+    }
+
+    if (params_.liftTaper > 0.0f) {
+        applyLiftTaper(finalDabs);
     }
 
     all.reserve(finalDabs.size());

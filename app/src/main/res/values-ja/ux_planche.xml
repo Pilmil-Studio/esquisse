@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planche_add">画像を追加</string>
+    <string name="planche_board">すべて表示</string>
+    <string name="planche_single">1枚表示</string>
+    <string name="planche_remove">この画像を削除</string>
+    <string name="planche_image">画像 %1$d</string>
+    <string name="planche_full">ボードの画像は%1$d枚までです</string>
+    <string name="planche_contact">コンタクトシート</string>
+    <string name="planche_vignette">視認性サムネイル</string>
+</resources>

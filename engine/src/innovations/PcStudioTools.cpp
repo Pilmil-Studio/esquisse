@@ -122,8 +122,10 @@ bool InkIntersectionEraser::eraseTailToNearestIntersection(std::vector<InkPolyli
 }
 
 InkPoint RulerConstraints::snapParallel(const InkPoint& p, float anchorX, float anchorY, float angleRad) {
-    float ux = std::cos(angleRad);
-    float uy = std::sin(angleRad);
+    return snapAlong(p, anchorX, anchorY, std::cos(angleRad), std::sin(angleRad));
+}
+
+InkPoint RulerConstraints::snapAlong(const InkPoint& p, float anchorX, float anchorY, float ux, float uy) {
     float proj = (p.x - anchorX) * ux + (p.y - anchorY) * uy;
     return {anchorX + proj * ux, anchorY + proj * uy, p.pressure};
 }
@@ -176,6 +178,44 @@ std::vector<std::uint8_t> ShadingAssist::computeShadowPass(const std::uint8_t* l
         }
     }
     return out;
+}
+
+bool ShadingAssist::shadeTile(const std::uint8_t* alpha, int width, int height, const Params& params,
+                              std::uint8_t* outRgba) {
+    constexpr int kSide = 256;
+    std::fill(outRgba, outRgba + kSide * kSide * 4, std::uint8_t{0});
+    const auto inkAt = [alpha](int x, int y) {
+        const int plane = (y + kSide) / kSide * 3 + (x + kSide) / kSide;
+        return alpha[static_cast<std::size_t>(plane) * kSide * kSide +
+                     static_cast<std::size_t>((y + kSide) % kSide) * kSide + (x + kSide) % kSide] >= kInkAlpha;
+    };
+    const int distance = std::clamp(params.distancePx, 1, kMaxDistancePx);
+    int offsetX[kMaxDistancePx];
+    int offsetY[kMaxDistancePx];
+    for (int step = 1; step <= distance; ++step) {
+        offsetX[step - 1] = static_cast<int>((static_cast<std::int64_t>(step) * params.stepX + 32768) >> 16);
+        offsetY[step - 1] = static_cast<int>((static_cast<std::int64_t>(step) * params.stepY + 32768) >> 16);
+    }
+    const std::uint32_t colorA = params.argb >> 24;
+    const std::uint32_t channels[3] = {(params.argb >> 16) & 255u, (params.argb >> 8) & 255u, params.argb & 255u};
+    bool any = false;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (inkAt(x, y)) continue;
+            for (int step = 1; step <= distance; ++step) {
+                if (!inkAt(x + offsetX[step - 1], y + offsetY[step - 1])) continue;
+                // Pleine au contact du trait, puis décroissante jusqu'à la portée.
+                const std::uint32_t a =
+                    (colorA * static_cast<std::uint32_t>(distance - step + 1) + distance / 2) / distance;
+                std::uint8_t* px = outRgba + (y * kSide + x) * 4;
+                for (int c = 0; c < 3; ++c) px[c] = static_cast<std::uint8_t>((channels[c] * a + 127u) / 255u);
+                px[3] = static_cast<std::uint8_t>(a);
+                any = any || a != 0u;
+                break;
+            }
+        }
+    }
+    return any;
 }
 
 void LiftOffTaper::applyTailTaper(std::vector<InkPoint>& samples, int tailCount, float minFactor) {

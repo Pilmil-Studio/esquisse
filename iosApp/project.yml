@@ -25,6 +25,10 @@ targets:
       - path: Esquisse
       - path: ../engine/render_metal/host
         group: Hote
+      # Polices du texte rééditable, les mêmes fichiers qu'Android (copiées dans `fonts/` du document).
+      - path: ../app/src/main/assets/fonts
+        type: folder
+        buildPhase: resources
     info:
       path: ../build/ios/generated/Info.plist
       properties:
@@ -32,7 +36,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr, en]
         UILaunchScreen: {}
+        UIAppFonts: [Fraunces-SemiBold.ttf, IBMPlexSans-Regular.ttf, IBMPlexSans-SemiBold.ttf, IBMPlexMono-Regular.ttf]
         CADisableMinimumFrameDurationOnPhone: true   # 120 Hz sur iPhone ProMotion
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
@@ -53,6 +59,11 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - public.png
+          - CFBundleTypeName: Image JPEG
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.jpeg
           - CFBundleTypeName: Document PDF
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
@@ -136,7 +147,29 @@ targets:
     sources:
       - path: ../engine/render_metal/tests
         group: Tests
+      - path: ../engine/tests/parity/ParityCatalogue.cpp
+        group: Tests
       - path: Esquisse/ProvenanceIos.swift
+        group: Tests
+      - path: Esquisse/NotebookRepository.swift
+        group: Tests
+      - path: Esquisse/HeadlessSheet.swift
+        group: Tests
+      - path: Esquisse/PdfPages.swift
+        group: Tests
+      - path: Esquisse/EngineTools.swift
+        group: Tests
+      - path: Esquisse/AnimationVectorTools.swift
+        group: Tests
+      - path: Esquisse/CarnetVault.swift
+        group: Tests
+      - path: Esquisse/Theme.swift
+        group: Tests
+      - path: Esquisse/MetalCanvasView.swift
+        group: Tests
+      - path: Esquisse/ToolModel.swift
+        group: Tests
+      - path: Esquisse/PlatformIos.swift
         group: Tests
       - path: EsquisseTests
         group: Tests
@@ -149,6 +182,8 @@ targets:
       - framework: ../build/ios/EsquisseEngine.xcframework
         embed: false
       - sdk: Metal.framework
+      - sdk: UIKit.framework
+      - sdk: PDFKit.framework
       - sdk: QuartzCore.framework
       - sdk: CoreGraphics.framework
       - sdk: Security.framework

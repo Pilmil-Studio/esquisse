@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brush_colour_source">Farbe folgt</string>
+    <string name="brush_colour_per_stroke">Jedem Strich</string>
+    <string name="brush_colour_pressure">Druck</string>
+    <string name="brush_colour_tilt">Neigung</string>
+    <string name="brush_colour_speed">Tempo</string>
+    <string name="brush_colour_hue">Farbtonverschiebung</string>
+    <string name="brush_colour_sat">Sättigungsverschiebung</string>
+    <string name="brush_colour_light">Helligkeitsverschiebung</string>
+    <string name="brush_dual_grain">Körnung der zweiten Spitze</string>
+    <string name="brush_dual_grain_scale">Korngröße</string>
+</resources>

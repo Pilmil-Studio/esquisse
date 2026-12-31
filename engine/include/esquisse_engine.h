@@ -152,6 +152,18 @@ typedef struct {
     float dual_tip_strength;    /* 0..1 */
     float pressure_gamma;       /* > 0 (défaut 1.0) */
     int   bitmap_tip_id;        /* < 0 = aucun */
+    /* Champs ajoutés ensuite : lus seulement si struct_size les couvre tous. {teinte, saturation, luminosité}. */
+    float stroke_color[3];      /* 0..1, tirage commun à tout le trait */
+    float pressure_color[3];    /* -1..1, à pleine pression */
+    float tilt_color[3];        /* -1..1, stylet couché */
+    float speed_color[3];       /* -1..1, geste rapide */
+    float dual_grain;           /* 0..1, grain dans la seconde pointe */
+    float dual_grain_scale;     /* > 0, taille de ce grain */
+    /* Réglages suivants : lus seulement si struct_size les couvre tous. Zéro = inactif. */
+    float lift_taper;           /* 0..1, finition de pointe à la levée */
+    int   spectral_mix;         /* 1 = mélange pigmentaire spectral à la fusion */
+    int   dry_accumulation;     /* 1 = brosse sèche : les passages s'accumulent sur le grain */
+    int   wet_evolve;           /* 1 = le mélange humide se charge et se vide le long du geste (avec wet_pickup) */
 } es_brush_dynamics;
 
 /* --- Trait -------------------------------------------------------------------------------------- */
@@ -169,6 +181,12 @@ int  es_stroke_begin_dynamics(es_engine* e, int brush, float base_radius, uint32
                               const es_brush_overrides* overrides, float wet_pickup,
                               const es_brush_dynamics* dynamics);
 int  es_brush_tip_register(es_engine* e, int tip_id, const uint8_t* alpha, int w, int h);
+/* Rendu hors-écran suréchantillonné (2×) d'un aperçu de trait de brosse avec le vrai moteur CPU.
+   `e` peut être NULL (sans pointe bitmap enregistrée). `out_rgba` reçoit out_w * out_h * 4 octets en RGBA
+   prémultiplié (ordre mémoire R, G, B, A). Retourne ES_OK ou un code d'erreur. */
+int  es_brush_render_preview(es_engine* e, int brush, float base_radius, uint32_t color_argb, float opacity,
+                             const es_brush_overrides* overrides, const es_brush_dynamics* dynamics,
+                             int out_w, int out_h, uint8_t* out_rgba);
 int  es_stroke_add(es_engine* e, const es_raw_sample* samples, int n);
 int  es_stroke_cancel(es_engine* e);                /* annulation provisoire : aucune entrée d'historique */
 int  es_stroke_end(es_engine* e);
@@ -220,6 +238,9 @@ int  es_layer_thumbnail(es_engine* e, int id, int max_side, uint8_t* out, int* o
 
 /* --- Options de trait --------------------------------------------------------------------------- */
 int  es_set_symmetry(es_engine* e, int mode, float cx, float cy, int radial_count);  /* centre en px de toile */
+/* Symétrie organique : les branches reflétées varient un peu en largeur et en dépôt, selon la graine du trait.
+ * amount : 0 (copies exactes) .. 1. Sans effet sans symétrie ni sur un calque vectoriel. */
+int  es_set_symmetry_organic(es_engine* e, float amount);
 /* string_pull_dp : corde tirée (0 = désactivée) ; quickshape : redresser ligne/arc/ellipse après 450 ms d'appui */
 int  es_set_input_options(es_engine* e, float string_pull_dp, int quickshape);
 /* Mode ombrage : au doigt (sans inclinaison réelle), les échantillons reçoivent l'inclinaison virtuelle tilt_rad
@@ -244,6 +265,8 @@ int  es_read_composite_patch(es_engine* e, int x, int y, int w, int h, uint8_t* 
 /* Marques successives : x, y, ARGB. Renvoie l'identifiant du calque généré. */
 int es_generate_guided_flats(es_engine* e, int reference_id, const int32_t* marks, int count, int gap_px);
 int es_recolor_flat(es_engine* e, int id, int label, uint32_t from_argb, uint32_t to_argb);
+/* « Sous le trait » : les prochains es_fill débordent de px (0..8, 0 = non) sous le bord du trait, sans le repeindre. */
+int  es_set_fill_under(es_engine* e, int px);
 int  es_fill(es_engine* e, float cx, float cy, uint32_t argb, float tolerance, int gap_px, int reference_all);
 
 /* --- Import d'image ------------------------------------------------------------------------------ */
@@ -268,6 +291,11 @@ int  es_import_document(const char* src_path, const char* dest_dir, int canvas_m
 /* Bande de l'image aplatie sur le papier, à l'échelle scale, lignes [y0, y0 + h) de l'image mise à l'échelle. */
 int  es_export_band(es_engine* e, float scale, int y0, int h, uint8_t* out_rgba);
 int  es_render_thumbnail(es_engine* e, int max_side, uint8_t* out, int* out_w, int* out_h);
+/* Même image, calculée par tranches d'environ budget_us (au moins une tuile) pour rendre la main au trait. N'attend
+   jamais le GPU : ES_ERR_STATE tant que des relectures sont en attente (es_idle les range). restart != 0 à la première
+   tranche et après tout changement du document ; poursuivre avec un autre max_side rend ES_ERR_STATE sans rien écrire.
+   1 = à poursuivre, ES_OK = image écrite dans out (max_side² × 4 au plus), dimensions dans out_w et out_h. */
+int  es_thumbnail_step(es_engine* e, int max_side, int restart, int budget_us, uint8_t* out, int* out_w, int* out_h);
 
 /* --- Historique non linéaire et timelapse -------------------------------------------------------- */
 int  es_history_count(es_engine* e);                       /* nombre d'étapes rejouables du journal */
@@ -389,6 +417,27 @@ int  es_fill_pattern(es_engine* e, int pattern_id, float scale, float angle_deg,
    stabilisation »). Enregistré dans STROKE_BEGIN pour un rejeu exact. */
 int  es_set_stabilization(es_engine* e, float amount);
 
+/* --- Calibration (au doigt) ------------------------------------------------------------------------ */
+/* Plage de vitesse (dp d'écran par ms) qui module la pression simulée sans stylet. (0, 0) = valeurs par défaut.
+   Prend effet au trait suivant ; le journal enregistre les pressions obtenues, le rejeu n'en dépend pas. */
+int  es_set_sim_speed(es_engine* e, float min_dp_per_ms, float range_dp_per_ms);
+
+typedef struct {
+    int   has_stabilization;        /* 0 : pas de mesure, ou aucun niveau ne suffit (voir residual_raw_dp) */
+    int   stabilization_pct;        /* 0..60 */
+    float residual_raw_dp;          /* tremblement sans lissage (95e centile) ; < 0 : non mesuré */
+    float residual_chosen_dp;       /* au lissage retenu */
+    int   has_pressure;             /* stylet : bornes de pression normalisée */
+    float pressure_min, pressure_max;
+    int   has_speed;                /* doigt : voir es_set_sim_speed */
+    float speed_min_dp_per_ms, speed_range_dp_per_ms;
+} es_calibration;
+
+/* Sans moteur ni document. steady : un trait lent ; varied : un gribouillis qui varie appui et vitesse (un contact
+   chacun, coordonnées d'écran, pression < 0 au doigt). Voir engine/src/input/Calibration.hpp. */
+int  es_calibrate_input(const es_raw_sample* steady, int n_steady, const es_raw_sample* varied, int n_varied,
+                        float dp_per_px, es_calibration* out);
+
 /* QuickShape (v2.2) : pendant l'appui maintenu qui a redressé la forme, les échantillons suivants l'éditent
    (déplacer l'extrémité d'une ligne, rayon/orientation d'une ellipse) au lieu de tracer ; un second doigt posé
    pendant ce maintien contraint la forme (ligne à 15°, cercle parfait, carré). Le second doigt est signalé par : */
@@ -399,6 +448,12 @@ int  es_stroke_constrain(es_engine* e, int constrained);
    prêtes, range les tuiles dans l'historique, compresse et écrit ce qui doit l'être, par petites tranches, sans
    dépasser budget_us microsecondes. Renvoie 1 s'il reste du travail, 0 sinon. */
 int  es_idle(es_engine* e, int budget_us);
+
+/* Expérimentations A/B (variante « mesure » de l'appli). Aucune n'est active par défaut. */
+#define ES_EXPERIMENT_LZ4_INACTIVE 1u /* es_idle compresse en LZ4 les tuiles des calques inactifs (sans perte) */
+#define ES_EXPERIMENT_TIP_MIPMAPS  2u /* mipmaps des pointes bitmap (GLES) ; change les pixels déposés */
+#define ES_EXPERIMENT_LOD_GESTURE  4u /* grain du papier omis à l'affichage pendant le trait, rétabli au lever */
+int  es_set_experiments(es_engine* e, uint32_t flags);
 
 /* --- QuickShape en direct (v2.4) ------------------------------------------------------------------ */
 /* Immobilité (ms) après avoir tracé pour que la forme soit reconnue : une seule valeur pour le moteur et l'appli. */
@@ -463,6 +518,14 @@ int  es_liquify_begin_session(es_engine* e);
 int  es_liquify_end_session(es_engine* e);
 int  es_liquify_stroke(es_engine* e, int mode, float radius_px, float strength,
                        const float* xy, int n_points);
+/* Comme es_liquify_stroke, avec la pression 0..1 de chaque point (NULL = 1 partout). */
+int  es_liquify_stroke_pressure(es_engine* e, int mode, float radius_px, float strength,
+                                const float* xy, const float* pressure, int n_points);
+/* Aperçu du geste en cours, sans écriture ni historique : xy tient tout le geste depuis son début, seuls les points
+   ajoutés depuis l'appel précédent sont calculés. Le trait validé avec les mêmes points donne la même image. */
+int  es_liquify_preview(es_engine* e, int mode, float radius_px, float strength,
+                        const float* xy, const float* pressure, int n_points);
+int  es_liquify_preview_cancel(es_engine* e);
 int  es_transform_commit(es_engine* e);
 int  es_transform_cancel(es_engine* e);
 int  es_transform_active(es_engine* e);                      /* 1 si une transformation est en cours, sinon 0 */
@@ -475,7 +538,9 @@ int  es_render_text(es_engine* e, const uint8_t* font_ttf, uint32_t font_size,
                     uint32_t argb, int align, float angle_deg);
 
 /* --- Guide Règle / Ellipse (v2.6, spec 07) ------------------------------------------------------- */
-/* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg). */
+/* type : 0 = off, 1 = règle (angle_deg autour de (cx, cy)), 2 = ellipse (demi-axes rx, ry, angle_deg),
+   3 = règles parallèles (chaque trait suit la parallèle à angle_deg passant par son début),
+   4 = lignes de vitesse (chaque trait suit la droite qui relie le foyer (cx, cy) à son début). */
 int  es_set_shape_guide(es_engine* e, int type, float cx, float cy, float rx, float ry, float angle_deg, int snap);
 
 /* --- Profil d'appareil (évolution 17) ---------------------------------------------------------------- */
@@ -653,6 +718,7 @@ typedef struct {
     int align;                      /* 0 = gauche, 1 = centre, 2 = droite */
     char font_id[64];               /* UTF-8, terminé par 0 */
     char utf8_text[1024];           /* UTF-8, terminé par 0 */
+    float letter_spacing;           /* espacement ajouté entre les lettres, en fraction de font_px : -0,25 à 2 ; 0 = police */
 } es_text_layer_info;
 
 int  es_text_layer_add(es_engine* e, int parent_id, int index_in_parent, const es_text_layer_info* info);
@@ -893,6 +959,18 @@ int  es_vector_path_update(es_engine* e, int layer_id, int path_index,
 int  es_vector_path_remove(es_engine* e, int layer_id, int path_index);
 int  es_vector_path_translate(es_engine* e, int layer_id, int path_index, float dx, float dy);
 int  es_vector_layer_rasterize(es_engine* e, int layer_id);
+/* Nombre de chemins que la dernière gomme sur calque vectoriel a laissés entiers parce que leur coupe dépassait le
+ * budget de calcul ou le nombre de chemins. À lire après es_stroke_end pour prévenir. */
+int  es_vector_eraser_skipped(es_engine* e);
+/* Gomme d'intersection : efface la portion du chemin touché comprise entre les deux intersections voisines (le
+ * chemin entier sans intersection). 1 : effacé, 0 : rien à cet endroit, < 0 : erreur (ES_ERR_LIMIT : dessin trop dense
+ * pour le calcul). Une étape d'historique. */
+int  es_vector_erase_intersection(es_engine* e, int layer_id, float cx, float cy, float tolerance_px);
+/* Aide à l'ombrage : nouveau calque en mode produit, au-dessus de source_layer_id, portant l'ombre de son encrage
+ * pour une lumière venant de (light_dir_x, light_dir_y) en pixels de toile. distance_px : 1 à 96. argb : couleur
+ * droite, alpha = force. Renvoie l'identifiant du calque créé ou une erreur négative. */
+int  es_shading_pass(es_engine* e, int source_layer_id, float light_dir_x, float light_dir_y, int distance_px,
+                     uint32_t argb);
 int  es_export_svg(es_engine* e, const char* path, int flags);
 int  es_import_svg_layer(es_engine* e, const char* path);
 

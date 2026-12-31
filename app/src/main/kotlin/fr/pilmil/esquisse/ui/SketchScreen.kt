@@ -311,7 +311,7 @@ private fun SketchScreenContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val haptic = remember(view) { ViewHapticFeedback(view) }
-    val phone = workspaceFormFactor(LocalConfiguration.current.screenWidthDp) == WorkspaceFormFactor.PHONE
+    val phone = LocalConfiguration.current.run { workspaceFormFactor(screenWidthDp, screenHeightDp) } == WorkspaceFormFactor.PHONE
     // Curseurs du téléphone : repliés tant qu'on ne les demande pas.
     val slidersOpenState = remember { mutableStateOf(false) }
     var slidersOpen by slidersOpenState
@@ -671,6 +671,7 @@ private fun SketchScreenContent(
     canvasView.allowUndoRedoGestures = !isFreeSketch
     canvasView.allowQuickPinchReset = preferences.quickPinchReset
     if (!strokeTool[1]) canvasView.pressureCurve = preferences.pressureCurve
+    canvasView.gestureProfiles = preferences.gestureProfiles
 
     // Écriture regroupée : 500 ms après la dernière transformation (et à ON_STOP / sortie).
     LaunchedEffect(viewSaveTick) {
@@ -736,7 +737,7 @@ private fun SketchScreenContent(
         ArrivalMessages.take()?.let { feedback.show(it, FeedbackKind.SUCCESS) }
     }
     LaunchedEffect(controller) {
-        snapshotFlow { controller.activeLayerLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
+        snapshotFlow { controller.strokeLocked || controller.activeLayerProjected }.collect { canvasView.drawBlocked = it }
     }
     canvasView.onDrawBlocked = { controller.refuseIfLocked() }
     canvasView.onStrokeRefused = { controller.reportError(EsquisseConstants.ES_ERR_UNSUPPORTED) }
@@ -911,6 +912,7 @@ private fun SketchScreenContent(
         haptic.snap()
         showToast(if (selection.shape == SelectionShape.RECT) msgSelSquare else msgSelCircle)
     }
+    selection.onAutoActionCommitted = { haptic.pulseClick() }
     // Lecture pour que l'écran se recompose quand la sélection change (conseil affiché tant qu'il n'y en a pas).
     val selectionVersion = selection.modelVersion
     controller.onOpenSheet = { sheet ->
@@ -985,7 +987,7 @@ private fun SketchScreenContent(
     }
 
 
-    val (exportBrushLauncher, importBrushLauncher) = rememberSketchBrushFiles(
+    val (exportBrushLauncher, importBrushLauncher, exportBrushPack) = rememberSketchBrushFiles(
         context = context,
         scope = scope,
         brushTipStore = brushTipStore,
@@ -1020,38 +1022,29 @@ private fun SketchScreenContent(
     var referenceRevision by referenceRevisionState
     // Référence fermée, encore récupérable quelques secondes (message annulable).
     val referenceRemovedState = remember(docDir) { mutableStateOf<fr.pilmil.esquisse.reference.ReferenceState?>(null) }
-    var referenceRemoved by referenceRemovedState
-    val msgReferenceError = stringResource(R.string.reference_error)
     fun persistReference(s: fr.pilmil.esquisse.reference.ReferenceState?) {
         val dir = feuillet.dir
-        ioScope.launch { runCatching { libraryRepo.saveFeuilletReference(dir, s) } }
+        fr.pilmil.esquisse.reference.ReferenceFiles.persist { libraryRepo.saveFeuilletReference(dir, s) }
     }
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val dir = feuillet.dir
-            val imported = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.import(context, uri, dir)
-            }
-            if (imported == null) {
-                showToast(msgReferenceError)
-                return@launch
-            }
-            referenceRemoved = null
-            referenceBitmap = null
-            referenceRevision++
-            val base = referenceState ?: fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
+    val pickReferences = rememberReferenceImporter(
+        feuilletDir = feuillet.dir,
+        state = referenceStateState,
+        bitmap = referenceBitmapState,
+        revision = referenceRevisionState,
+        removed = referenceRemovedState,
+        newState = {
+            fr.pilmil.esquisse.reference.ReferenceGeometry.defaultState(
                 rightHanded = preferences.handedness == Handedness.RIGHT_HANDED,
                 screenW = rootSize.width.toFloat(),
                 screenH = rootSize.height.toFloat(),
                 marginPx = 16f * context.resources.displayMetrics.density,
                 topPx = 96f * context.resources.displayMetrics.density,
             )
-            val next = base.copy(minimized = false, zoom = 1f, panX = 0f, panY = 0f).sanitized()
-            referenceState = next
-            persistReference(next)
-        }
-    }
+        },
+        persist = { persistReference(it) },
+        onMessage = { showToast(it) },
+        onReuse = innovations::imageReplaced,
+    )
 
     val provenanceLaunchers = rememberProvenanceExportLaunchers(controller, feuillet.meta.title) {
         activePopover = ActivePopover.NONE
@@ -1067,7 +1060,7 @@ private fun SketchScreenContent(
         animController = animController,
         showToast = { showToast(it) },
         msgViewReset = msgViewReset,
-        openReference = { referencePicker.launch(arrayOf("image/*")) },
+        openReference = pickReferences,
         activePopoverState = activePopoverState,
         fillActiveState = fillActiveState,
         historyOpenState = historyOpenState,
@@ -1084,26 +1077,22 @@ private fun SketchScreenContent(
     val referencePreviewSide = referenceState?.takeUnless { it.minimized }?.let {
         fr.pilmil.esquisse.reference.ReferenceGeometry.previewSide(rootSize.width * it.widthFrac, it.zoom)
     }
-    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision) {
-        if (isStarted && referencePreviewSide != null) {
+    LaunchedEffect(docDir, isStarted, referencePreviewSide, referenceRevision, referenceState?.activeFile) {
+        val name = referenceState?.activeFile
+        if (isStarted && referencePreviewSide != null && name != null) {
             val dir = feuillet.dir
             referenceBitmap = withContext(Dispatchers.IO) {
-                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide)
+                fr.pilmil.esquisse.reference.ReferenceImageStore.load(dir, referencePreviewSide, name)
             }
-            if (referenceBitmap == null) referenceState = null
+            // Fichier disparu ou illisible : l'image sort de la planche, la fenêtre se ferme s'il n'en reste pas.
+            if (referenceBitmap == null) {
+                referenceState = referenceState?.let { fr.pilmil.esquisse.reference.ReferenceBoard.removeActive(it) }
+            }
         } else {
             referenceBitmap = null
         }
     }
-    // Fermeture annulable : le fichier n'est effacé qu'après le délai du message.
-    LaunchedEffect(referenceRemoved) {
-        if (referenceRemoved != null) {
-            delay(REFERENCE_UNDO_MS)
-            val dir = feuillet.dir
-            withContext(Dispatchers.IO) { fr.pilmil.esquisse.reference.ReferenceImageStore.delete(dir) }
-            referenceRemoved = null
-        }
-    }
+    ReferenceCleanupEffects(feuillet.dir, referenceRemovedState, REFERENCE_UNDO_MS)
 
     SketchSessionEffects(
         lifecycleOwner = lifecycleOwner,
@@ -1490,6 +1479,13 @@ private fun SketchScreenContent(
                 workspaceMode = WorkspaceMode.ATELIER
                 selection.enterLasso(SelectionAutoAction.FILL)
             }
+            QuickMenuAction.LASSO_ERASE -> {
+                activePopover = ActivePopover.NONE
+                fillActive = false
+                historyOpen = false
+                workspaceMode = WorkspaceMode.ATELIER
+                selection.enterLasso(SelectionAutoAction.ERASE)
+            }
         }
     }
     canvasView.quickGesturesLeftHanded = preferences.handedness == Handedness.LEFT_HANDED
@@ -1529,6 +1525,14 @@ private fun SketchScreenContent(
                     selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.FILL,
                 ) {
                     closeTools { runQuickAction(QuickMenuAction.LASSO_FILL) }
+                },
+                ToolEntry(
+                    WorkspaceTool.LASSO_ERASE,
+                    Icons.Default.AutoFixNormal,
+                    R.string.ux_lasso_erase_tool,
+                    selection.active && selection.shape == SelectionShape.LASSO && selection.autoAction == SelectionAutoAction.ERASE,
+                ) {
+                    closeTools { runQuickAction(QuickMenuAction.LASSO_ERASE) }
                 },
                 ToolEntry(WorkspaceTool.FILL, Icons.Default.FormatColorFill, R.string.actions_fill, fillActive) {
                     closeTools {
@@ -1732,7 +1736,8 @@ private fun SketchScreenContent(
             ActivePopover.BRUSHES -> {
                 Column {
                     Spacer(modifier = Modifier.height(PilmilSpacing.sm))
-                    BrushPopover(
+                    ProvideBrushPreviewRenderer {
+                        BrushPopover(
                         selectedBrushId = activeBrush,
                         selectedCustomBrushId = activeCustomBrushId,
                         isEraserActive = isEraserSelected,
@@ -1810,6 +1815,7 @@ private fun SketchScreenContent(
                         onImportCustomBrush = {
                             importBrushLauncher.launch(arrayOf("*/*"))
                         },
+                        onExportBrushPack = exportBrushPack,
                         isAtelierMode = WorkspaceFeature.EXTENDED_BRUSHES.availableIn(workspaceMode),
                         deviceClass = deviceClass ?: DeviceClass.MODEST,
                         selectedExtendedBrushId = activeExtendedBrushId,
@@ -1831,6 +1837,7 @@ private fun SketchScreenContent(
                             haptic.pulseClick()
                         },
                     )
+                    }
                 }
             }
             ActivePopover.ERASER -> {
@@ -2275,6 +2282,7 @@ private fun SketchScreenContent(
                 selection.enterLasso(SelectionAutoAction.SELECT)
             }
             ShortcutAction.TOOL_LASSO_FILL -> runQuickAction(QuickMenuAction.LASSO_FILL)
+            ShortcutAction.TOOL_LASSO_ERASE -> runQuickAction(QuickMenuAction.LASSO_ERASE)
             ShortcutAction.TOOL_TEXT -> atelierActions.onOpenTextTool()
             ShortcutAction.BRUSH_SMALLER -> {
                 radiusPx = KeyboardShortcuts.stepBrushSize(
@@ -2448,6 +2456,7 @@ private fun SketchScreenContent(
             isEraserSelectedState = isEraserSelectedState,
             callbacks = callbacks,
             haptic = haptic,
+            onAddImages = pickReferences,
         )
 
         // Interface normale (masquée pendant le mode Croquis libre et le plein écran)
@@ -2573,23 +2582,25 @@ private fun SketchScreenContent(
                         PopoverContent(popover)
                     }
 
-                    SketchBrushEditor(
-                        brushEditorTargetState = brushEditorTargetState,
-                        activeBrushState = activeBrushState,
-                        activeCustomBrushIdState = activeCustomBrushIdState,
-                        activeExtendedBrushIdState = activeExtendedBrushIdState,
-                        isEraserSelectedState = isEraserSelectedState,
-                        activePopoverState = activePopoverState,
-                        radiusPxState = radiusPxState,
-                        opacityState = opacityState,
-                        selectedColorState = selectedColorState,
-                        customBrushesState = customBrushesState,
-                        localBrushAdjustments = localBrushAdjustments,
-                        customBrushStore = customBrushStore,
-                        msgLimitReached = msgLimitReached,
-                        showToast = { showToast(it) },
-                        callbacks = callbacks,
-                    )
+                    ProvideBrushPreviewRenderer {
+                        SketchBrushEditor(
+                            brushEditorTargetState = brushEditorTargetState,
+                            activeBrushState = activeBrushState,
+                            activeCustomBrushIdState = activeCustomBrushIdState,
+                            activeExtendedBrushIdState = activeExtendedBrushIdState,
+                            isEraserSelectedState = isEraserSelectedState,
+                            activePopoverState = activePopoverState,
+                            radiusPxState = radiusPxState,
+                            opacityState = opacityState,
+                            selectedColorState = selectedColorState,
+                            customBrushesState = customBrushesState,
+                            localBrushAdjustments = localBrushAdjustments,
+                            customBrushStore = customBrushStore,
+                            msgLimitReached = msgLimitReached,
+                            showToast = { showToast(it) },
+                            callbacks = callbacks,
+                        )
+                    }
 
                     SketchSandboxPills(
                         onboardingState = onboardingState,
@@ -2800,7 +2811,23 @@ private fun SketchScreenContent(
                     isEraserSelected = false
                     callbacks.onCommitColor(argb)
                 },
-                onPickStudyImages = { referencePicker.launch(arrayOf("image/*")) },
+                onPickStudyImages = pickReferences,
+                live = InnovationsLive(
+                    canvasView = canvasView,
+                    drawing = strokeDrawing,
+                    revision = { historyTick },
+                    fade = { chromeFade.alpha.value },
+                    feuilletDir = feuillet.dir,
+                    images = referenceState?.images.orEmpty(),
+                    showReference = { index ->
+                        referenceState?.let {
+                            val next = fr.pilmil.esquisse.reference.ReferenceBoard.select(it, index)
+                            applyReference(
+                                next, referenceStateState, referenceBitmapState, referenceRevisionState,
+                            ) { s -> persistReference(s) }
+                        }
+                    },
+                ),
             )
         }
 

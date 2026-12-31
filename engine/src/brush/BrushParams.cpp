@@ -249,6 +249,7 @@ BrushParams presetParams(BrushPreset p) noexcept {
             params.hardness = 0.15f;
             params.grainStrength = 0.35f;
             params.grainAnchor = GrainAnchor::Canvas;
+            params.grainLift = true;
             params.spacingRatio = 0.18f;
             params.taperLengthPx = 10.0f;
             params.speedSensitivity = 0.40f;

@@ -103,6 +103,16 @@ internal fun BoxScope.SketchCanvasAids(
             display = display,
             canvasWidthPx = canvasView.canvasWidthPx,
             canvasHeightPx = canvasView.canvasHeightPx,
+            activeColorArgb = canvasView.brushColorArgb,
+        )
+    }
+    if (perspectiveState.tracing) {
+        PerspectiveTraceOverlay(
+            state = perspectiveState,
+            onChange = { perspectiveState = it },
+            popover = activePopoverState,
+            transform = currentViewTransform,
+            mirror = display.mirror,
         )
     }
     if (liquifyActive) {

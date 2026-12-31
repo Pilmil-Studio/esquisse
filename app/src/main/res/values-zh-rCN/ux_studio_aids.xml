@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aids_vector_eraser">橡皮</string>
+    <string name="aids_vector_eraser_hint">点按线条，擦除到交点为止</string>
+    <string name="aids_vector_erased">已擦除该段</string>
+    <string name="aids_vector_color">颜色</string>
+    <string name="aids_vector_point_add">添加点</string>
+    <string name="aids_vector_point_remove">删除点</string>
+    <string name="aids_vector_simplify">简化</string>
+    <string name="aids_comic_title">漫画页面</string>
+    <string name="aids_comic_show">分格</string>
+    <string name="aids_comic_cols">列</string>
+    <string name="aids_comic_rows">行</string>
+    <string name="aids_comic_bleed">出血</string>
+    <string name="aids_comic_gutter">格间距</string>
+    <string name="aids_comic_manga">日漫阅读顺序</string>
+    <string name="aids_mm">%1$d 毫米</string>
+    <string name="aids_shadow_title">阴影</string>
+    <string name="aids_shadow_light">光源</string>
+    <string name="aids_shadow_distance">范围</string>
+    <string name="aids_shadow_apply">添加阴影</string>
+    <string name="aids_shadow_done">已添加阴影图层</string>
+    <string name="aids_px">%1$d 像素</string>
+    <string name="aids_book_title">创作过程册</string>
+    <string name="aids_book_export">导出</string>
+    <string name="aids_book_palette">色板</string>
+    <string name="aids_book_step">步骤 %1$d</string>
+    <string name="aids_book_done">创作过程册已保存</string>
+    <string name="aids_vector_too_dense">线条过多，无法按交点擦除</string>
+    <string name="aids_vector_eraser_incomplete">部分线条过于复杂，未能切割</string>
+</resources>
