@@ -716,7 +716,7 @@ class JournalArchiveReader(
                 val indices = File(staging, "$path.indices")
                 if (indices.isFile) moveFile(indices, File(sheet.dir, "$path.indices"))
             }
-            for (path in fonts) {
+            for (path in scan.fontPaths.filter { File(staging, it).isFile }) {
                 val dst = File(sheet.dir, path)
                 dst.parentFile?.mkdirs()
                 moveFile(File(staging, path), dst)
