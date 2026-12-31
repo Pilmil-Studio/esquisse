@@ -641,6 +641,8 @@ private fun LayersTab(
                             onFolderChange = { controller.moveLayerToFolder(layer.id, it) },
                             opacityActions = opacityActions(controller, layer.id),
                             onChange = { controller.updateLayer(it) },
+                            relief = node.relief.takeUnless { node.isVector },
+                            onToggleRelief = { controller.setLayerRelief(layer.id, !node.relief) },
                             onRename = { controller.renameLayer(layer.id, it) },
                             onDuplicate = { controller.duplicateLayer(layer.id) },
                             onMergeDown = { controller.mergeLayerDown(layer.id) },
@@ -1795,6 +1797,8 @@ private fun LayerDetails(
     onToggleLock: () -> Unit = {},
     hiddenInTimelapse: Boolean = false,
     onToggleTimelapse: () -> Unit = {},
+    relief: Boolean? = null,
+    onToggleRelief: () -> Unit = {},
 ) {
     var opacity by remember(layer.id, layer.opacity) { mutableFloatStateOf(layer.opacity) }
     val opacityLabel = stringResource(R.string.slider_opacity)
@@ -1883,6 +1887,15 @@ private fun LayerDetails(
                 Icons.Default.Movie,
                 onClick = onToggleTimelapse,
             )
+            if (relief != null) {
+                ToggleChip(
+                    stringResource(R.string.layer_relief),
+                    relief,
+                    Icons.Default.Check,
+                    Icons.Default.Add,
+                    onClick = onToggleRelief,
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ToggleChip(stringResource(R.string.layer_alpha_lock), layer.alphaLock, Icons.Default.Lock, Icons.Default.LockOpen) {

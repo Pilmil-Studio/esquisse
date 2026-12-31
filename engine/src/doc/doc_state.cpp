@@ -220,7 +220,8 @@ std::uint32_t repairLayerTree(std::vector<LayerState>& layers, const std::map<Ti
 }
 
 static bool versionHasTextSpacing(std::uint8_t version) noexcept {
-    return version == kDocStateVersionWithTextSpacing || version == kDocStateVersionWithTextSpacingAndProps;
+    return version == kDocStateVersionWithTextSpacing || version == kDocStateVersionWithTextSpacingAndProps ||
+           version == kDocStateVersionWithRelief;
 }
 
 std::vector<std::uint8_t> serializeDocState(const DocState& state) {
@@ -237,7 +238,10 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     // plus écrite : elle reste lue, et son plan de masque est migré à l'ouverture (Engine::openDocument). Des
     // instantanés d'historique hérités peuvent subsister dans une version 4.
     std::uint8_t version = kDocStateVersion;
-    if (usesTextSpacing(state)) {
+    if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) { return layer.relief; }) ||
+        anyTileKey(state, [](TileKey key) { return (key & kLayerHeightPlane) == kLayerHeightPlane; })) {
+        version = kDocStateVersionWithRelief;
+    } else if (usesTextSpacing(state)) {
         version = kDocStateVersionWithTextSpacing;
     } else if (std::any_of(state.layers.begin(), state.layers.end(), [](const LayerState& layer) {
             return layer.linked_sheet_layer != 0;
@@ -270,7 +274,7 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
     }
     const auto propsCount = static_cast<std::uint32_t>(std::count_if(
         state.undo_history.begin(), state.undo_history.end(), [](const UndoEntryIndex& e) { return e.has_props; }));
-    if (propsCount != 0) {
+    if (propsCount != 0 && version != kDocStateVersionWithRelief) {
         version = versionHasTextSpacing(version) ? kDocStateVersionWithTextSpacingAndProps
                                                   : kDocStateVersionWithPropsHistory;
     }
@@ -291,7 +295,8 @@ std::vector<std::uint8_t> serializeDocState(const DocState& state) {
         const std::uint8_t flags =
             (layer.visible ? 1u : 0u) |
             (layer.alpha_lock ? 2u : 0u) |
-            (layer.clip ? 4u : 0u);
+            (layer.clip ? 4u : 0u) |
+            (layer.relief ? 8u : 0u);
         detail::appendU8(buf, flags);
         detail::appendU32Le(buf, static_cast<std::uint32_t>(layer.name.size()));
         buf.insert(buf.end(), layer.name.begin(), layer.name.end());
@@ -528,8 +533,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
     if (!cursor.readU8(version)) {
         return DocStatus::Corrupted;
     }
-    if (version < kDocStateVersionV1 ||
-        version > std::min(maxVersion, kDocStateVersionWithTextSpacingAndProps)) {
+    if (version < kDocStateVersionV1 || version > std::min(maxVersion, kDocStateVersionWithRelief)) {
         return DocStatus::UnsupportedVersion;
     }
 
@@ -571,7 +575,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
             !cursor.readU8(flags)) {
             return DocStatus::Corrupted;
         }
-        if ((flags & ~0x07u) != 0u) {
+        if ((flags & ~(version >= kDocStateVersionWithRelief ? 0x0Fu : 0x07u)) != 0u) {
             return DocStatus::Corrupted;
         }
         layer.order = static_cast<std::int32_t>(raw_order);
@@ -579,6 +583,7 @@ DocStatus deserializeDocState(const std::uint8_t* data, std::size_t size, DocSta
         layer.visible = (flags & 1u) != 0u;
         layer.alpha_lock = (flags & 2u) != 0u;
         layer.clip = (flags & 4u) != 0u;
+        layer.relief = (flags & 8u) != 0u;
         if (version >= 2u) {
             std::uint32_t name_len = 0;
             if (!cursor.readU32Le(name_len) || cursor.remaining() < name_len) {

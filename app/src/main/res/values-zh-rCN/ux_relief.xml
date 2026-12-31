@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">浮雕</string>
+    <string name="layer_relief_budget">浮雕仅限少数图层。请先在其他图层上关闭。</string>
+</resources>

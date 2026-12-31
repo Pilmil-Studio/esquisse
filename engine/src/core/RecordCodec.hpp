@@ -212,7 +212,8 @@ enum class LayerOpKind : std::uint8_t {
     RecolorFlat = 23,
     AddSheetRasterLink = 24,
     DetachSheetRasterLink = 25,
-    ShadePass = 26   // layerId = encrage, newLayerId = calque d'ombre créé au-dessus
+    ShadePass = 26,  // layerId = encrage, newLayerId = calque d'ombre créé au-dessus
+    SetRelief = 27   // évolution 25 : maskFlag = relief activé
 };
 
 struct LayerOpPayload {

@@ -107,6 +107,10 @@ public:
     int setLayerProps(int id, float opacity, int blendMode, bool visible, bool alphaLock, bool clip);
     int setLayerOpacityPreview(std::uint32_t layerId, float opacity);
     int setGroupHiddenLayers(const std::int32_t* ids, int count);
+    // Évolution 25 : relief d'empâtement. ES_ERR_MEMORY au-delà du budget de hauteur, ES_ERR_ARGUMENT si le nœud
+    // n'est pas un calque de pixels.
+    int setLayerRelief(int id, bool enabled);
+    int layerRelief(int id) const noexcept;   // 1, 0 ou ES_ERR_ARGUMENT
     int layerCount() const noexcept;
     int getLayerInfo(int index, es_layer_info* out) const noexcept;
     int moveLayer(int id, int newIndex);
@@ -542,6 +546,33 @@ private:
     };
 
     // --- Helpers internes ---
+    // --- Relief d'empâtement (EngineRelief.cpp) ---
+    static bool reliefShown(const LayerState& layer) noexcept {
+        return layer.relief && layer.kind == kNodeLayer && !layer.has_text && !layer.requiresRasterProjection();
+    }
+    bool activeReliefShown() const noexcept;
+    void refreshReliefTiles(const std::vector<Dab>& dabs);   // mode final, après le lever
+    bool reliefFits(std::uint32_t ignoredId) const noexcept;
+    // Faux si une toile width × height, plus grande en tuiles, porterait les reliefs actifs au-delà du budget.
+    bool reliefAllowsCanvas(int width, int height) const noexcept;
+    // Après annuler / rétablir (toile ou calques revenus) : éteint les reliefs du haut qui dépassent le budget.
+    bool clampReliefBudget() noexcept;
+    // Hauteurs présentes, que le relief soit affiché ou non.
+    bool layerHasHeights(std::uint32_t layerId) const;
+    // Vrai si la tuile porte un éclairage (hauteur dans la tuile ou au bord d'une voisine) ; écrit alors 256 × 256 parts.
+    bool reliefFactors(std::uint32_t layerId, int tx, int ty, std::int16_t* out) const;
+    // Éclaire les octets [pStart, pEnd) de la tuile RGBA d'un calque. Sans effet si le calque n'a pas de relief.
+    void applyRelief(const LayerState& layer, int tx, int ty, std::uint8_t* px,
+                     std::size_t pStart = 0, std::size_t pEnd = 256u * 256u * 4u) const;
+    // Mode final : le calque actif est dans la texture du rendu, son éclairage lui est superposé.
+    // opacity < 0 : celle du calque et de ses groupes.
+    void applyActiveReliefOverlay(int tx, int ty, int activeIdx, float opacity = -1.0f);
+    // Ajoute (ou retire, à la gomme) l'épaisseur d'un trait aux tuiles touchées, avant la relecture des pixels :
+    // le magasin doit porter l'état d'avant le trait. Les anciennes hauteurs rejoignent `entry`.
+    void depositRelief(std::uint32_t layerId, const std::vector<Dab>& dabs, const StrokeStyle& style,
+                       int tileableMode, const std::vector<std::uint32_t>& touched, UndoEntry& entry);
+    bool strokeUsesRelief(std::uint32_t layerId, int preset, bool targetMask) const noexcept;
+
     int docStatusToEs(DocStatus s) const noexcept;
     bool backendReady() const noexcept;
     int findLayerIndex(std::uint32_t id) const noexcept;
@@ -899,6 +930,13 @@ private:
     mutable std::vector<std::uint8_t> groupClipScratch_;
     mutable std::atomic<std::uint32_t> groupBufferBytes_{0};
     std::atomic<std::uint32_t> maskTiles_{0};
+    mutable std::vector<std::uint8_t> reliefWindow_;    // hauteurs d'une tuile et de sa bordure
+    mutable std::vector<std::uint8_t> reliefSource_;    // tuile de hauteur lue
+    mutable std::vector<std::int16_t> reliefFactors_;
+    // Voiles du calque actif gardés pendant un trait (les hauteurs ne changent qu'au lever), 16 au plus.
+    std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> reliefOverlayCache_;
+    std::vector<std::uint8_t> reliefOverlay_;
+    bool reliefLift_ = false;   // passe unique au lever : pas de rafraîchissement tuile par tuile
 
     // Cible d'édition (état de session, évolution 19).
     int editTarget_ = ES_TARGET_PIXELS;

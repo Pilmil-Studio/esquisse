@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Relieve</string>
+    <string name="layer_relief_budget">El relieve se limita a unas pocas capas. Desactívalo antes en otra capa.</string>
+</resources>

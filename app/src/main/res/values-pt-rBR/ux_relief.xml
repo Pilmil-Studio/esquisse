@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layer_relief">Relevo</string>
+    <string name="layer_relief_budget">O relevo é limitado a poucas camadas. Desative-o primeiro em outra camada.</string>
+</resources>

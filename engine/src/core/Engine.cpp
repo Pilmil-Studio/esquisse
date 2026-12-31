@@ -333,7 +333,8 @@ bool Engine::needsFinalMode(int activeIdx, bool previewOpacity) const noexcept {
     if (activeIdx < 0) {
         return false;
     }
-    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection()) {
+    if (layers_[static_cast<std::size_t>(activeIdx)].requiresRasterProjection() ||
+        reliefShown(layers_[static_cast<std::size_t>(activeIdx)])) {
         return true;
     }
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
@@ -1654,7 +1655,7 @@ void Engine::finishSnapshotWorker() {
 // en tâche de fond pour garder des emplacements libres et avant un checkpoint.
 
 bool Engine::gpuHistoryUsable() const {
-    return gpuUndoTiles_ > 0u && backendReady() && backend_->gpuSnapshotCapacity() > 0 && !finalMode_ &&
+    return gpuUndoTiles_ > 0u && backendReady() && backend_->gpuSnapshotCapacity() > 0 && !finalMode_ && !activeReliefShown() &&
            deferredReplay_.empty() && !maskSurfaceLive_;
 }
 
@@ -2002,7 +2003,8 @@ std::size_t Engine::collectReadyReadbacks(std::size_t maxTiles) {
 
     if (finalMode_ && !activeUpdatedTiles.empty()) {
         const int activeIdx = findLayerIndex(activeLayerId_);
-        bool refresh = !replaying_ && finalComposedFromStore();
+        // Le voile de relief suit l'alpha du calque : il se recalcule quand les pixels arrivent au magasin.
+        bool refresh = !replaying_ && (finalComposedFromStore() || (activeReliefShown() && !reliefLift_));
         if (!refresh && activeIdx >= 0) {
             for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
                 // Avec des groupes, la base d'un calque écrêté peut être un groupe qui contient le calque actif.
@@ -2325,6 +2327,7 @@ void Engine::rebuildComposite(RenderBackend::Composite which) {
                 } else {
                     tileStore_->read(k, scratchTileA_.data());
                     applyLayerMask(k, scratchTileA_.data());
+                    applyRelief(layer, tx, ty, scratchTileA_.data());
                 }
                 if (tintRgb != 0u) {
                     applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
@@ -2596,7 +2599,10 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
             composeFinalTileFromStore(tx, ty, activeIdx, activePreviewTile);
             return;
         }
-        if (!exact) backend_->finalTileBegin(tx, ty);
+        if (!exact) {
+            backend_->finalTileBegin(tx, ty);
+            applyActiveReliefOverlay(tx, ty, activeIdx);
+        }
         ComposeJob job{tx, ty, 0, kTileBytes, exact ? 0 : activeIdx + 1, static_cast<int>(layers_.size()), true,
                        groupLayerScratch_.data(), groupClipScratch_.data(), false, true, -1, nullptr};
         applyGroupedFinalTile(job, 0, job.hi, activeIdx, 1.0f, activePreviewTile, exact);
@@ -2604,6 +2610,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         return;
     }
     backend_->finalTileBegin(tx, ty);
+    applyActiveReliefOverlay(tx, ty, activeIdx);
     for (int i = activeIdx + 1; i < static_cast<int>(layers_.size()); ++i) {
         const LayerState& layer = layers_[static_cast<std::size_t>(i)];
         const float layerOp = effectiveLayerOpacity(layer, true);
@@ -2653,6 +2660,7 @@ void Engine::updateFinalTile(int tx, int ty, const std::uint8_t* activePreviewTi
         } else {
             tileStore_->read(k, scratchTileA_.data());
             applyLayerMask(k, scratchTileA_.data());
+            applyRelief(layer, tx, ty, scratchTileA_.data());
         }
         if (tintRgb != 0u) applyPremulTint(scratchTileA_.data(), kTileBytes, tintRgb);
         backend_->finalTileApply(scratchTileA_.data(), layerOp * animationOpacity,
@@ -2998,6 +3006,15 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
             }
         }
         eraseNodeMaskTiles(op.layerId, nullptr);
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                const TileKey k = makeTileKey(lid, tx, ty) | kLayerHeightPlane;
+                if (tileStore_->state(k) != TileState::Empty) {
+                    storeTile(k, nullptr);
+                    dirtyKeys_.insert(k);
+                }
+            }
+        }
         purgeLayerHistory(op.layerId);
 
         layers_.erase(layers_.begin() + idx);
@@ -3033,6 +3050,15 @@ int Engine::applyLayerOp(const LayerOpPayload& op, bool updateBackend) {
     }
     case LayerOpKind::RecolorFlat:
         return applyFlatRecolor(op, updateBackend);
+    case LayerOpKind::SetRelief: {
+        const int idx = findLayerIndex(op.layerId);
+        if (idx < 0) return ES_ERR_ARGUMENT;
+        LayerState& layer = layers_[static_cast<std::size_t>(idx)];
+        if (op.maskFlag && layer.kind != kNodeLayer) return ES_ERR_ARGUMENT;
+        layer.relief = op.maskFlag;
+        if (updateBackend && backendReady()) syncBackendLayersAndComposites();
+        return ES_OK;
+    }
     case LayerOpKind::DetachSheetRasterLink:
         return applySheetRasterDetach(op, updateBackend);
     case LayerOpKind::DetachRasterLink: {
@@ -3804,6 +3830,7 @@ int Engine::layerThumbnail(int id, int maxSide, std::uint8_t* out, int* outW, in
             } else if (!isEmpty) {
                 tileStore_->read(k, scratchTileA_.data());
                 applyLayerMask(k, scratchTileA_.data());
+                applyRelief(node, tx, ty, scratchTileA_.data());
             }
             for (int cy = cy0; cy < cy1; ++cy) {
                 const int thumbY = static_cast<int>(
@@ -3978,6 +4005,7 @@ int Engine::beginStroke(int brush, float baseRadius, std::uint32_t color, float 
                         std::uint64_t seed, const float viewScreenToCanvas[9],
                         const es_raw_sample* first, const es_brush_overrides* overrides,
                         float wetPickup, const es_brush_dynamics* dynamics) {
+    reliefOverlayCache_.clear();
     if (!docOpen_ || !backendReady() || strokeActive_ || transform_.active || !deferredReplay_.empty()) {
         return ES_ERR_STATE;
     }
@@ -4847,6 +4875,10 @@ int Engine::endStroke() {
         collectTouchedTiles(scratchSymDabs_, cfg_.canvas_w, cfg_.canvas_h, scratchTouchedTiles_, tileableMode_);
     }
     const std::uint16_t touchedLid = static_cast<std::uint16_t>(strokeLayerId_);
+    const bool relief = strokeUsesRelief(strokeLayerId_, strokeBrush_, strokeTargetMask_) && !scratchTouchedTiles_.empty();
+    if (relief) {
+        flushAndCollectReadbacks();   // le dépôt d'épaisseur lit les pixels d'avant ce trait
+    }
     bool gpuHistory = false;
     if (!strokeIsDirect_ && !strokeTargetMask_ && !scratchTouchedTiles_.empty()) {
         gpuHistory = gpuHistoryUsable() && strokeLayerId_ == activeLayerId_ &&
@@ -4923,7 +4955,7 @@ int Engine::endStroke() {
         }
     }
 
-    if (finalMode_ && !clearRect.empty()) {
+    if (finalMode_ && !clearRect.empty() && !activeReliefShown()) {   // relief : une seule passe, plus bas
         // La fusion est faite : ce que l'aperçu du moteur ne reproduit pas se lit dans la texture active, avant que les
         // relectures de l'historique n'entrent en file. Rien ne redessine l'écran quand celles-ci arrivent au repos.
         strokeReadsTexture_ = strokePreviewIsApproximate();
@@ -4967,6 +4999,13 @@ int Engine::endStroke() {
             pending.id = entryId;
             pending.remainingTiles = scratchTouchedTiles_.size();
             pending.entry.tiles.reserve(scratchTouchedTiles_.size());
+            if (relief) {
+                const int reliefIdx = findLayerIndex(strokeLayerId_);
+                depositRelief(strokeLayerId_, scratchSymDabs_,
+                              makeStrokeStyle(strokeBrush_, strokeParams_, strokeColor_, strokeOpacity_,
+                                              layers_[static_cast<std::size_t>(reliefIdx)].alpha_lock),
+                              tileableMode_, scratchTouchedTiles_, pending.entry);
+            }
             pendingUndoEntries_.push_back(std::move(pending));
 
             const std::uint16_t lid = static_cast<std::uint16_t>(strokeLayerId_);
@@ -5015,6 +5054,16 @@ int Engine::endStroke() {
     strokeFrameDirty_ = CanvasRect{};
     strokePrevScreenOnlyBounds_ = CanvasRect{};
     finalDirtyRect_ = CanvasRect{};
+    reliefOverlayCache_.clear();
+    if (finalMode_ && activeReliefShown()) {
+        // L'éclairage change avec les nouvelles hauteurs, et déborde d'un pixel.
+        reliefLift_ = true;
+        flushAndCollectReadbacks();
+        reliefLift_ = false;
+        refreshReliefTiles(scratchSymDabs_);
+        const CanvasRect lit{clearRect.x0 - 2, clearRect.y0 - 2, clearRect.x1 + 2, clearRect.y1 + 2};
+        postStrokeDirty_ = unionRect(postStrokeDirty_, clipToCanvas(lit));
+    }
 
     ++strokesSinceCheckpoint_;
     if (strokesSinceCheckpoint_ >= kCheckpointStrokeInterval) {
@@ -5256,7 +5305,7 @@ int Engine::applyUndoRedo(bool isUndo) {
         for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey color = makeTileKey(static_cast<std::uint16_t>(changedLayerId), tx, ty);
-                for (const TileKey k : {color, color | kLayerMask8Plane}) {
+                for (const TileKey k : {color, color | kLayerMask8Plane, color | kLayerHeightPlane}) {
                     if (tileStore_->state(k) == TileState::Empty) {
                         continue;
                     }
@@ -5307,11 +5356,12 @@ int Engine::applyUndoRedo(bool isUndo) {
         }
     }
     refreshEditTarget();
+    const bool reliefClamped = clampReliefBudget();
 
     if (isTreeChange && backendReady()) {
         uploadActiveLayerToBackend(true);
     }
-    if (backendReady() && (entry.hasCanvasResize || layerStructureChanged || propertiesSwapped || maskChanged || !entry.maskProps.empty() || hasGroups())) {
+    if (backendReady() && (entry.hasCanvasResize || layerStructureChanged || propertiesSwapped || maskChanged || !entry.maskProps.empty() || reliefClamped || hasGroups())) {
         if (entry.hasCanvasResize) {
             uploadActiveLayerToBackend(true);
         }
@@ -5516,10 +5566,16 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
     const CanvasRect allBounds =
         computeDabBoundsForMode(symDabs.data(), static_cast<int>(symDabs.size()), beginData.tileableMode);
     std::vector<std::uint32_t> touched;
+    UndoEntry reliefEntry;
     if (!symDabs.empty() && !allBounds.empty()) {
         const bool alphaLock = !beginData.targetMask && layers_[static_cast<std::size_t>(layerIdx)].alpha_lock;
         StrokeStyle style = makeStrokeStyle(
             beginData.preset, beginData.params, beginData.color, beginData.opacity, alphaLock);
+
+        const bool relief = strokeUsesRelief(beginData.layerId, beginData.preset, beginData.targetMask);
+        if (relief) {
+            flushAndCollectReadbacks();   // le dépôt d'épaisseur lit les pixels d'avant ce trait
+        }
 
         // Peindre dans la sélection : la description vient du STROKE_BEGIN lui-même (v6), le rejeu est autonome.
         endSelectionPaint();
@@ -5561,6 +5617,16 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
                                       DirectParams{beginData.params.mixRatio});
             }
         }
+        // La sélection du trait borne aussi l'épaisseur : elle reste active jusqu'après le dépôt.
+        std::vector<std::uint32_t> reliefTiles;
+        if (relief) {
+            collectTouchedTiles(symDabs, cfg_.canvas_w, cfg_.canvas_h, reliefTiles, beginData.tileableMode);
+        }
+        if (!reliefTiles.empty()) {
+            // Aucune relecture de ce trait n'est encore demandée : le magasin porte l'état d'avant.
+            depositRelief(beginData.layerId, symDabs, style, static_cast<int>(beginData.tileableMode), reliefTiles,
+                          reliefEntry);
+        }
         endSelectionPaint();
 
         if (beginData.preset == ES_BRUSH_CLONE && cloneSource_.active && cloneSource_.aligned) {
@@ -5579,7 +5645,9 @@ int Engine::replaySingleStroke(const StrokeBeginPayload& beginData, const std::v
             PendingUndoEntry pending;
             pending.id = entryId;
             pending.remainingTiles = touched.size();
-            pending.entry.tiles.reserve(touched.size());
+            pending.entry.tiles.reserve(touched.size() + reliefEntry.tiles.size());
+            for (UndoTileSnapshot& snap : reliefEntry.tiles) pending.entry.tiles.push_back(std::move(snap));
+            pending.entry.ramBytes += reliefEntry.ramBytes;
             pendingUndoEntries_.push_back(std::move(pending));
 
             const std::uint16_t lid = static_cast<std::uint16_t>(beginData.layerId);

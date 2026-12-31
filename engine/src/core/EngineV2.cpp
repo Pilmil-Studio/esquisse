@@ -551,8 +551,9 @@ public:
                           bool clipped, bool baseVisible, std::uint16_t baseLid,
                           std::function<void(TileKey, std::uint8_t*)> baseMask,
                           std::function<void(int, int, std::uint8_t*)> projectLayer = {},
-                          std::function<void(int, int, std::uint8_t*)> projectBase = {})
-        : projectLayer_(std::move(projectLayer)), projectBase_(std::move(projectBase)), cw_(cw), ch_(ch), store_(store), lid_(lid),
+                          std::function<void(int, int, std::uint8_t*)> projectBase = {},
+                          std::function<void(int, int, std::uint8_t*)> light = {})
+        : light_(std::move(light)), projectLayer_(std::move(projectLayer)), projectBase_(std::move(projectBase)), cw_(cw), ch_(ch), store_(store), lid_(lid),
           clipped_(clipped), baseVisible_(baseVisible), baseLid_(baseLid),
           clipScratch_(clipped ? kTileBytes : 0u), baseMask_(std::move(baseMask)) {}
 
@@ -574,6 +575,7 @@ public:
                 projectLayer_(tx, ty, rgbaPremul256x256);
             } else {
                 store_.read(key, rgbaPremul256x256);
+                if (light_) light_(tx, ty, rgbaPremul256x256);
             }
         };
         if (clipped_) {
@@ -610,6 +612,7 @@ public:
     }
 
 private:
+    std::function<void(int, int, std::uint8_t*)> light_;    // relief cuit dans les pixels exportés
     std::function<void(int, int, std::uint8_t*)> projectLayer_;
     std::function<void(int, int, std::uint8_t*)> projectBase_;
     int cw_ = 0;
@@ -1042,6 +1045,7 @@ void Engine::composeTileRowsWithScratch(int tx, int ty, int ly0, int ly1,
             tileStore_->read(key, layerTile.data());
         }
         if (useOverride || !layer.requiresRasterProjection()) applyLayerMask(key, layerTile.data());
+        applyRelief(layer, tx, ty, layerTile.data(), pStart, pEnd);
         if (tintRgb != 0u) {
             tintPremul(layerTile.data(), pStart, pEnd, tintRgb);
         }
@@ -2763,7 +2767,12 @@ std::vector<formats::OraLayerExport> Engine::buildOraLayers(
                 base != nullptr, base == nullptr || base->visible,
                 base == nullptr ? 0u : static_cast<std::uint16_t>(base->id),
                 [this](TileKey key, std::uint8_t* pixels) { applyLayerMask(key, pixels); },
-                exportProjection(&layer), exportProjection(base));
+                exportProjection(&layer), exportProjection(base),
+                reliefShown(layer) ? std::function<void(int, int, std::uint8_t*)>(
+                                         [this, &layer](int tx, int ty, std::uint8_t* px) {
+                                             applyRelief(layer, tx, ty, px);
+                                         })
+                                   : std::function<void(int, int, std::uint8_t*)>{});
             entry.source = src.get();
             sources.push_back(std::move(src));
         }
@@ -2881,7 +2890,8 @@ int Engine::exportPsd(const char* path) {
             entry.bottom = std::min(ch, (maxTy + 1) * kTileSize);
             const int lw = entry.right - entry.left;
             const int lLeft = entry.left;
-            entry.readBand = [this, lid, lLeft, lw, projection, projectedRow, i](int y0, int rows, std::uint8_t* outRgba) -> bool {
+            const LayerState* lit = reliefShown(layer) ? &layer : nullptr;
+            entry.readBand = [this, lid, lLeft, lw, projection, projectedRow, i, lit](int y0, int rows, std::uint8_t* outRgba) -> bool {
                 std::memset(outRgba, 0, static_cast<std::size_t>(lw) * static_cast<std::size_t>(rows) * 4u);
                 std::vector<std::uint8_t> tpx(kTileBytes);
                 const int ty0 = y0 / kTileSize;
@@ -2907,6 +2917,7 @@ int Engine::exportPsd(const char* path) {
                         } else {
                             if (tileStore_->state(k) == TileState::Empty) continue;
                             tileStore_->read(k, tpx.data());
+                            if (lit != nullptr) applyRelief(*lit, tx, ty, tpx.data());
                         }
                         const int rx0 = std::max(lLeft, tx * kTileSize);
                         const int rx1 = std::min(lLeft + lw, (tx + 1) * kTileSize);
@@ -5005,7 +5016,8 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
                 const TileKey sk = makeTileKey(lid, tx, ty);
                 const TileKey dk = makeTileKey(dstLid, tx, ty);
                 const bool hasSrc = tileStore_->state(sk) != TileState::Empty;
-                const bool bake = dstMasked && tileStore_->state(dk) != TileState::Empty;
+                // La fusion cuit le masque et l'éclairage du relief dans les pixels.
+                const bool bake = (dstMasked || reliefShown(dstLayer)) && tileStore_->state(dk) != TileState::Empty;
                 if (hasSrc || bake) {
                     if (hasSrc) {
                         captureInto(entry, sk);
@@ -5016,11 +5028,13 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
                     } else {
                         tileStore_->read(dk, dstPx.data());
                         applyLayerMask(dk, dstPx.data());
+                        applyRelief(dstLayer, tx, ty, dstPx.data());
                     }
                     const bool blend = hasSrc && opByte > 0u;
                     if (blend) {
                         tileStore_->read(sk, srcPx.data());
                         applyLayerMask(sk, srcPx.data());
+                        applyRelief(srcLayer, tx, ty, srcPx.data());
                         if (rec.op == 7u) {
                             clipPx = dstPx;
                         }
@@ -5045,6 +5059,20 @@ int Engine::executeLayerExtra(const LayerExtraRecord& rec, bool updateBackend) {
                 }
                 spillGrowingEntry(entry);
             }
+        }
+        // Les hauteurs partent après la cuisson de toutes les tuiles : l'éclairage lit les tuiles voisines.
+        for (std::uint16_t ty = 0; ty < tilesY_; ++ty) {
+            for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
+                for (const std::uint16_t id : {lid, dstLid}) {
+                    const TileKey hk = makeTileKey(id, tx, ty) | kLayerHeightPlane;
+                    if (tileStore_->state(hk) != TileState::Empty) {
+                        captureInto(entry, hk);
+                        storeTile(hk, nullptr);
+                        dirtyKeys_.insert(hk);
+                    }
+                }
+            }
+            spillGrowingEntry(entry);
         }
         LayerState& merged = layers_[static_cast<std::size_t>(idx - 1)];
         merged.group_flags = static_cast<std::uint8_t>(merged.group_flags & ~(kNodeFlagHasMask | kNodeFlagMaskEnabled));
@@ -6612,6 +6640,7 @@ void Engine::composeLeaf(ComposeJob& job, int index, std::uint8_t* acc, float op
         tileStore_->read(key, job.layerTile);
     }
     if (useOverride || !layer.requiresRasterProjection()) applyLayerMask(key, job.layerTile);
+    applyRelief(layer, job.tx, job.ty, job.layerTile, job.pStart, job.pEnd);
     if (tintRgb != 0u) {
         tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
     }
@@ -6797,6 +6826,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
             backend_->setActiveOpacity(opacity * animationOpacity);
             backend_->setActiveBlendMode(toBlendModeLocal(node.blend_mode));
             backend_->finalApplyActive();
+            applyActiveReliefOverlay(job.tx, job.ty, i, opacity * animationOpacity);
             continue;
         }
         if (node.kind == ES_NODE_ADJUSTMENT) {
@@ -6851,6 +6881,7 @@ void Engine::applyGroupedFinalTile(ComposeJob& job, int first, int last, int act
         } else {
             tileStore_->read(key, job.layerTile);
             applyLayerMask(key, job.layerTile);
+            applyRelief(node, job.tx, job.ty, job.layerTile);
         }
         if (tintRgb != 0u) tintPremul(job.layerTile, job.pStart, job.pEnd, tintRgb);
         backend_->finalTileApply(job.layerTile, opacity * animationOpacity, toBlendModeLocal(node.blend_mode), clipPtr);
@@ -7303,7 +7334,7 @@ int Engine::applyGroupOp(const LayerOpPayload& op, bool updateBackend) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 for (const std::uint16_t lid : subtree) {
                     const TileKey color = makeTileKey(lid, tx, ty);
-                    for (const TileKey key : {color, color | kLayerMask8Plane}) {
+                    for (const TileKey key : {color, color | kLayerMask8Plane, color | kLayerHeightPlane}) {
                         if (tileStore_->state(key) == TileState::Empty) {
                             continue;
                         }
@@ -7490,6 +7521,10 @@ int Engine::executeDuplicate(const LayerOpPayload& op, bool updateBackend) {
     }
     layers_.insert(layers_.begin() + end, block.begin(), block.end());
     renumberLayers();
+    for (LayerState& node : layers_) {
+        // Budget de hauteur : au-delà, la copie garde ses hauteurs mais relief désactivé.
+        if (node.relief && fresh.count(node.id) != 0 && !reliefFits(node.id)) node.relief = false;
+    }
 
     UndoEntry entry;
     entry.layerChange = LayerChange::Structure;
@@ -7502,7 +7537,7 @@ int Engine::executeDuplicate(const LayerOpPayload& op, bool updateBackend) {
             for (std::uint16_t tx = 0; tx < tilesX_; ++tx) {
                 const TileKey src = makeTileKey(static_cast<std::uint16_t>(sources[i]), tx, ty);
                 const TileKey dst = makeTileKey(static_cast<std::uint16_t>(op.ids[i]), tx, ty);
-                for (const TileKey plane : {TileKey{0}, kLayerMask8Plane}) {
+                for (const TileKey plane : {TileKey{0}, kLayerMask8Plane, kLayerHeightPlane}) {
                     if (tileStore_->state(src | plane) == TileState::Empty) {
                         continue;
                     }
@@ -7559,7 +7594,7 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
             const TileKey dk = makeTileKey(dstLid, tx, ty);
             ComposeJob job{tx, ty, 0, kTileBytes, 0, count, false, layerTile.data(), clipTile.data(), false};
             const bool content = group.visible && group.opacity > 0.0f && subtreeHasPixels(job, index);
-            const bool bake = hasActiveMask(dst) && tileStore_->state(dk) != TileState::Empty;
+            const bool bake = (hasActiveMask(dst) || reliefShown(dst)) && tileStore_->state(dk) != TileState::Empty;
             if (content || bake) {
                 captureInto(entry, dk);
                 if (tileStore_->state(dk) == TileState::Empty) {
@@ -7567,6 +7602,7 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
                 } else {
                     tileStore_->read(dk, dstPx.data());
                     applyLayerMask(dk, dstPx.data());
+                    applyRelief(dst, tx, ty, dstPx.data());
                 }
                 if (content) {
                     composeGroup(job, index, dstPx.data(), 1.0f);
@@ -7588,10 +7624,12 @@ int Engine::executeGroupMergeDown(int index, bool updateBackend) {
                 }
             };
             drop(dk | kLayerMask8Plane);
+            drop(dk | kLayerHeightPlane);
             for (const LayerState& node : entry.tree.nodes) {
                 const TileKey color = makeTileKey(static_cast<std::uint16_t>(node.id), tx, ty);
                 drop(color);
                 drop(color | kLayerMask8Plane);
+                drop(color | kLayerHeightPlane);
             }
             spillGrowingEntry(entry);
         }
