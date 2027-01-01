@@ -1,12 +1,12 @@
-A fast, free, open-source sketchbook for Android tablets and phones, built for drawing with your finger or a stylus — no subscription, no ads and no Internet connection. Engineered in C++ and OpenGL ES 3.0 to stay responsive even on modest 2 GB RAM tablets (Android 10+).
+Draw with your finger or a stylus on an Android tablet or phone, even offline. Esquisse is a free, open-source sketchbook with no ads or accounts. Your sketches stay on your device.
 
 FROM QUICK SKETCH TO FULL STUDIO
 
 • Notebooks & papers: portrait, square, A4 or custom canvases, tinted papers with grain and grids (dots, squares, isometric, rule of thirds).
-• 14 natural brushes & editor: pencil, fountain pen, charcoal, ink brush, pigment-mixing watercolor, gouache, marker, airbrush, smudge, eraser and more. Create and tune your own brushes.
+• Natural brushes & editor: pencil, fountain pen, charcoal, ink brush, pigment-mixing watercolor, gouache, marker, airbrush, smudge, eraser and more. Create and tune your own brushes.
 • Touch & stylus comfort: low-latency strokes, adaptive smoothing, stylus pressure and tilt, custom pressure curve, rear eraser, side button, palm rejection, simulated finger pressure and left-/right-handed layouts.
 • Color & reference: personal palettes (GIMP .gpl import/export), dominant palette extraction and a floating reference image with zoom and eyedropper.
-• Full Studio mode: layers (opacity, alpha lock, clipping masks, 11 blend modes, folders and selection masks), HSL/contrast/blur adjustments, selection and transforms (affine, 4-corner, mesh warp, liquify), axial and radial symmetry, 1–3 point perspective guides, text, gradients, patterns, smart fill and frame-by-frame animation with onion skinning.
+• Full Studio mode: layers (opacity, alpha lock, clipping masks, blend modes, folders and selection masks), HSL/contrast/blur adjustments, selection and transforms (affine, 4-corner, mesh warp, liquify), axial and radial symmetry, 1–3 point perspective guides, text, gradients, patterns, smart fill and frame-by-frame animation with onion skinning.
 
 OPEN FORMATS, NO LOCK-IN
 
@@ -15,9 +15,9 @@ OPEN FORMATS, NO LOCK-IN
 • Fluid gestures: two-finger pan, zoom and rotate; two-finger tap to undo; three-finger tap to redo.
 • Available in 14 languages: English, French, Spanish, German, Italian, Dutch, Polish, Ukrainian, Brazilian Portuguese, Indonesian, Japanese, Korean, Simplified and Traditional Chinese.
 
-ZERO PERMISSIONS, ZERO TRACKERS
+PRIVACY
 
-• Requests no permissions at all: no Internet, camera or storage access.
+• No Internet permission. No trackers.
 • Free, no ads, no account. Your drawings stay on your device.
 
 Free and open source (MPL-2.0) by Pilmil Studio (France).
