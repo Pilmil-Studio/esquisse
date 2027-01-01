@@ -2364,6 +2364,7 @@ class AtelierController(
             }
             p.file.delete()
             withContext(Dispatchers.Main) {
+                if (ok) fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                 onMessage(
                     str(
                         when {
@@ -2806,7 +2807,10 @@ class AtelierController(
             withContext(Dispatchers.Main) {
                 busyLabel = null
                 report(rc)
-                if (rc == EsquisseConstants.ES_OK && !cancelFlag.get()) onSuccess(str(R.string.msg_pdf_done), false)
+                if (rc == EsquisseConstants.ES_OK && !cancelFlag.get()) {
+                    fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
+                    onSuccess(str(R.string.msg_pdf_done), false)
+                }
             }
         }
     }

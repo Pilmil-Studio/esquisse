@@ -289,6 +289,7 @@ fun GalleryScreen(
             pdfBusy = true
             scope.launch {
                 val ok = onExportCarnetPdf(carnet, uri)
+                if (ok) fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                 pdfBusy = false
                 vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
             }
@@ -296,6 +297,9 @@ fun GalleryScreen(
     }
 
     fun finishBatchExport(title: String, summary: fr.pilmil.esquisse.export.BatchExportSummary) {
+        if (!summary.cancelled && summary.failedCount == 0 && summary.exportedCount > 0) {
+            fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
+        }
         fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
         batchBusy = false
         batchProgressText = null
@@ -493,6 +497,7 @@ fun GalleryScreen(
             .safeDrawingPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            ReviewInvitation(vaultResultDialog == null)
             // Barre supérieure « Papeterie calme »
             Row(
                 verticalAlignment = Alignment.CenterVertically,
