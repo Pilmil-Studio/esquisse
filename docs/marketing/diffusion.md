@@ -1,5 +1,7 @@
 # Diffusion d’Esquisse 1.4.1
 
+[Films verticaux, légendes et descriptions accessibles](videos/README.md)
+
 Brouillons à soumettre séparément après vérification des doublons et des règles de chaque communauté. Les liens vers les guides supposent leur mise en ligne préalable.
 
 ## Annuaires

@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
     double t = 0.0;
     bool inStroke = false;
     int strokes = 0;
+    const char* frames = std::getenv("ESQUISSE_FRAMES");
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream ss(line);
@@ -131,6 +132,10 @@ int main(int argc, char** argv) {
                     while (es_idle(e, 20000) == 1) {
                     }
                     ++strokes;
+                    if (frames && strokes % 3 == 0) {
+                        auto path = std::string(frames) + "/" + std::to_string(strokes / 3) + ".png";
+                        if (es_export_png(e, path.c_str(), 1) != ES_OK) return 1;
+                    }
                 }
             }
             inStroke = false;
