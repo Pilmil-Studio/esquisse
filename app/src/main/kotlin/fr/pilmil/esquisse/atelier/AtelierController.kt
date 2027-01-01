@@ -2169,6 +2169,7 @@ class AtelierController(
                 busyLabel = null
                 result.fold(
                     onSuccess = {
+                        fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                         onSuccess(str(R.string.prov_export_saved), false)
                         onDone(true, null)
                     },
@@ -2203,6 +2204,7 @@ class AtelierController(
                 busyLabel = null
                 result.fold(
                     onSuccess = {
+                        fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                         onSuccess(str(R.string.prov_export_saved), false)
                         onDone(true, null)
                     },
@@ -2236,6 +2238,7 @@ class AtelierController(
                 busyLabel = null
                 result.fold(
                     onSuccess = {
+                        fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                         onSuccess(str(R.string.prov_export_saved), false)
                         onDone(true, null)
                     },
@@ -2270,6 +2273,7 @@ class AtelierController(
                 busyLabel = null
                 result.fold(
                     onSuccess = {
+                        fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                         onSuccess(str(R.string.prov_export_saved), false)
                         onDone(true, null)
                     },

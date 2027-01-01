@@ -78,8 +78,8 @@ internal fun ReviewInvitation(available: Boolean) {
         data.registerOnSharedPreferenceChangeListener(listener)
         onDispose { data.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    if (available && pending) {
+    if (pending) {
         DisposableEffect(Unit) { onDispose { ReviewPrompt.finish(context) } }
-        FeedbackActions(invitation = true)
+        if (available) FeedbackActions(invitation = true)
     }
 }
