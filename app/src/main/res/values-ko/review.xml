@@ -1,0 +1,5 @@
+<resources>
+    <string name="review_play">Esquisse 평가</string>
+    <string name="review_suggest">개선 제안</string>
+    <string name="review_dismiss">닫기</string>
+</resources>

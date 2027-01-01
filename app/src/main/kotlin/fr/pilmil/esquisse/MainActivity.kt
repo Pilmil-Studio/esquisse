@@ -39,6 +39,11 @@ import kotlinx.coroutines.launch
  * Activité principale d'Esquisse.
  */
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        fr.pilmil.esquisse.feedback.ReviewPrompt.visit(this)
+    }
+
 
     private var canvasViewRef: EsquisseCanvasView? = null
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

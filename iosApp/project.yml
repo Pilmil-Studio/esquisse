@@ -14,8 +14,8 @@ settings:
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     CLANG_ENABLE_OBJC_ARC: YES
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 10301   # version.properties : versionCode
-    MARKETING_VERSION: 1.3.1         # version.properties : versionName
+    CURRENT_PROJECT_VERSION: 10401   # version.properties : versionCode
+    MARKETING_VERSION: 1.4.1         # version.properties : versionName
 
 targets:
   Esquisse:

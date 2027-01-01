@@ -1,0 +1,5 @@
+<resources>
+    <string name="review_play">Nilai Esquisse</string>
+    <string name="review_suggest">Beri saran</string>
+    <string name="review_dismiss">Tutup</string>
+</resources>

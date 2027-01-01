@@ -112,6 +112,7 @@ class StudioAids(
         view.post {
             exportingBook = false
             frames.forEach { it.second.recycle() }
+            if (written) fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
             controller.onMessage(context.getString(if (written) R.string.aids_book_done else R.string.msg_action_failed))
         }
     }

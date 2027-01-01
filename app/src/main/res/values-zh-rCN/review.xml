@@ -1,0 +1,5 @@
+<resources>
+    <string name="review_play">评价 Esquisse</string>
+    <string name="review_suggest">提出建议</string>
+    <string name="review_dismiss">关闭</string>
+</resources>

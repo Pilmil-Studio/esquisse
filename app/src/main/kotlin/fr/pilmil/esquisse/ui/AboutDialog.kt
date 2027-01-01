@@ -51,6 +51,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                 )
+                FeedbackActions()
                 Text(
                     text = stringResource(R.string.about_privacy_body),
                     color = EsquisseColors.StationeryInk,
