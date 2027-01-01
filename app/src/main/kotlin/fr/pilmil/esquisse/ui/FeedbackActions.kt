@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,9 +39,9 @@ private fun Context.openFeedback(intent: Intent, fallback: String) {
 }
 
 @Composable
-internal fun FeedbackActions(invitation: Boolean = false) {
+internal fun FeedbackActions(invitation: Boolean = false, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    Row {
+    Row(modifier = modifier) {
         TextButton(
             modifier = Modifier.weight(1f, fill = false),
             colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF141413)),
@@ -79,7 +80,15 @@ internal fun ReviewInvitation(available: Boolean) {
         onDispose { data.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     if (pending) {
-        DisposableEffect(Unit) { onDispose { ReviewPrompt.finish(context) } }
-        if (available) FeedbackActions(invitation = true)
+        var displayed by remember { mutableStateOf(false) }
+        DisposableEffect(context) {
+            onDispose { if (displayed) ReviewPrompt.finish(context) }
+        }
+        if (available) {
+            FeedbackActions(
+                invitation = true,
+                modifier = Modifier.onGloballyPositioned { displayed = true },
+            )
+        }
     }
 }
