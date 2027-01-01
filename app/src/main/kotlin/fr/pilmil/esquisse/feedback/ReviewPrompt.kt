@@ -12,8 +12,11 @@ internal object ReviewPrompt {
     fun prefs(context: Context) = context.getSharedPreferences("review", Context.MODE_PRIVATE)
 
     @Suppress("DEPRECATION")
+    private fun fromPlay(context: Context) =
+        context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
+
     fun visit(context: Context) {
-        if (context.packageManager.getInstallerPackageName(context.packageName) != "com.android.vending") return
+        if (!fromPlay(context)) return
         val data = prefs(context)
         val today = LocalDate.now().toEpochDay()
         val count = data.getInt("days", 0)
@@ -22,17 +25,23 @@ internal object ReviewPrompt {
     }
 
     fun exported(context: Context) {
-        val data = prefs(context)
-        if (eligible(data.getInt("days", 0), data.getBoolean("done", false))) {
-            data.edit().putBoolean("pending", true).apply()
-        }
+        if (fromPlay(context)) prefs(context).edit().putBoolean("exported", true).apply()
     }
 
-    fun eligible(days: Int, done: Boolean) = days >= MIN_DAYS && !done
+    fun eligible(days: Int, exported: Boolean, done: Boolean, play: Boolean) =
+        play && exported && days >= MIN_DAYS && !done
 
-    fun pending(context: Context) = prefs(context).getBoolean("pending", false)
+    fun pending(context: Context): Boolean {
+        val data = prefs(context)
+        return eligible(
+            days = data.getInt("days", 0),
+            exported = data.getBoolean("exported", false),
+            done = data.getBoolean("done", false),
+            play = fromPlay(context),
+        )
+    }
 
     fun finish(context: Context) {
-        prefs(context).edit().putBoolean("done", true).remove("pending").apply()
+        prefs(context).edit().putBoolean("done", true).remove("exported").apply()
     }
 }

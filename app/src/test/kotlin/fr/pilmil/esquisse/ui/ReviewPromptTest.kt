@@ -15,9 +15,18 @@ class ReviewPromptTest {
         assertEquals(5, ReviewPrompt.nextCount(5, 120, 121))
     }
 
-    @Test fun onlyOnceAfterFiveDays() {
-        assertFalse(ReviewPrompt.eligible(4, false))
-        assertTrue(ReviewPrompt.eligible(5, false))
-        assertFalse(ReviewPrompt.eligible(5, true))
+    @Test fun exportBeforeFifthDay() {
+        assertFalse(ReviewPrompt.eligible(4, exported = true, done = false, play = true))
+        assertTrue(ReviewPrompt.eligible(5, exported = true, done = false, play = true))
+    }
+
+    @Test fun exportAfterFifthDay() {
+        assertFalse(ReviewPrompt.eligible(5, exported = false, done = false, play = true))
+        assertTrue(ReviewPrompt.eligible(5, exported = true, done = false, play = true))
+    }
+
+    @Test fun noRepeatOrNonPlayInvitation() {
+        assertFalse(ReviewPrompt.eligible(5, exported = true, done = true, play = true))
+        assertFalse(ReviewPrompt.eligible(5, exported = true, done = false, play = false))
     }
 }
