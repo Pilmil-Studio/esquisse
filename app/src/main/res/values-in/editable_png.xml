@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">PNG yang dapat diedit</string>
+  <string name="editable_png_open">Buka PNG yang dapat diedit</string>
+  <string name="editable_png_save">Ekspor</string>
+  <string name="editable_png_notice">PNG ini juga memuat lapisan tersembunyi, langkah yang dibatalkan, referensi, dan semua palet pribadi. Data ini dapat diakses tanpa kata sandi. Lepaskan tautan ke gambar lain sebelum mengekspor.</string>
+  <string name="editable_png_exported">PNG yang dapat diedit telah disimpan.</string>
+  <string name="editable_png_imported">Gambar telah ditambahkan ke buku sketsa.</string>
+  <string name="editable_png_export_error">Ekspor gagal. Periksa ukuran dan tautan halaman.</string>
+  <string name="editable_png_import_error">PNG ini tidak berisi gambar yang dapat diedit dan valid.</string>
+</resources>

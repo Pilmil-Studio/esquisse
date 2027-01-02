@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">Edytowalny PNG</string>
+  <string name="editable_png_open">Otwórz edytowalny PNG</string>
+  <string name="editable_png_save">Eksportuj</string>
+  <string name="editable_png_notice">PNG zawiera również ukryte warstwy, cofnięte kroki, materiały referencyjne i wszystkie palety osobiste. Dostęp do tych danych nie wymaga hasła. Przed eksportem usuń powiązania z innymi rysunkami.</string>
+  <string name="editable_png_exported">Zapisano edytowalny PNG.</string>
+  <string name="editable_png_imported">Dodano rysunek do szkicownika.</string>
+  <string name="editable_png_export_error">Eksport nie powiódł się. Sprawdź rozmiar i powiązania strony.</string>
+  <string name="editable_png_import_error">Ten PNG nie zawiera prawidłowego edytowalnego rysunku.</string>
+</resources>
