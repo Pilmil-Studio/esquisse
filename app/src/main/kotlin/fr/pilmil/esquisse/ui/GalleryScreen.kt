@@ -61,6 +61,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -842,15 +843,35 @@ fun GalleryScreen(
                         .weight(1f)
                         .padding(24.dp),
                 ) {
-                    Text(
-                        text = if (isSearching) {
-                            stringResource(R.string.gallery_search_empty_fmt, searchQuery.trim())
-                        } else {
-                            stringResource(R.string.gallery_empty_carnet)
-                        },
-                        color = EsquisseColors.StationeryMuted,
-                        fontSize = 14.sp,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = if (isSearching) {
+                                stringResource(R.string.gallery_search_empty_fmt, searchQuery.trim())
+                            } else {
+                                stringResource(R.string.gallery_empty_carnet)
+                            },
+                            color = EsquisseColors.StationeryMuted,
+                            fontSize = 14.sp,
+                        )
+                        if (!isSearching && activeCarnetId.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = {
+                                    onCreateQuickFeuillet(
+                                        activeCarnetId,
+                                        defaultPortraitSize.first,
+                                        defaultPortraitSize.second,
+                                    )
+                                },
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(text = stringResource(R.string.action_create))
+                            }
+                        }
+                    }
                 }
             } else {
                 LazyVerticalGrid(
