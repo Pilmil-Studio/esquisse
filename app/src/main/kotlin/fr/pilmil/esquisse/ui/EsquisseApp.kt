@@ -585,6 +585,35 @@ fun EsquisseApp(
                         Result.failure(e)
                     }
                 },
+                onImportEditablePng = { carnetId, uri ->
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            checkNotNull(context.contentResolver.openInputStream(uri)).buffered().use { input ->
+                                fr.pilmil.esquisse.export.EditablePng.restore(input, repository, carnetId, context.cacheDir)
+                            }
+                        }
+                        reloadLibrary()
+                        activeCarnetId = carnetId
+                    }.isSuccess
+                },
+                onExportEditablePng = { sheet, uri ->
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val palettes = java.io.File(context.filesDir, "palettes.json")
+                            val staged = java.io.File.createTempFile("esquisse-export", ".png", context.cacheDir)
+                            try {
+                                staged.outputStream().buffered().use {
+                                    fr.pilmil.esquisse.export.EditablePng.export(sheet, palettes, context.cacheDir, it)
+                                }
+                                checkNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
+                                    staged.inputStream().use { it.copyTo(output) }
+                                }
+                            } finally {
+                                staged.delete()
+                            }
+                        }
+                    }.isSuccess
+                },
                 onImportJournal = { carnetId, uri ->
                     val suffix = context.getString(R.string.journal_import_suffix)
                     try {

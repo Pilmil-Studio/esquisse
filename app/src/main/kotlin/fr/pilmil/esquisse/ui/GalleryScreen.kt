@@ -191,6 +191,8 @@ fun GalleryScreen(
     onMeasureCarnetBytes: suspend (carnet: CarnetEntry) -> Long,
     onBackupCarnet: suspend (carnet: CarnetEntry, uri: Uri, passphrase: CharArray) -> Result<Unit>,
     onRestoreCarnet: suspend (uri: Uri, passphrase: CharArray) -> Result<CarnetEntry>,
+    onImportEditablePng: suspend (String, Uri) -> Boolean = { _, _ -> false },
+    onExportEditablePng: suspend (FeuilletEntry, Uri) -> Boolean = { _, _ -> false },
     onImportJournal: suspend (carnetId: String, uri: Uri) -> Result<FeuilletEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
@@ -468,6 +470,47 @@ fun GalleryScreen(
         }
     }
 
+    var editableExport by remember { mutableStateOf<FeuilletEntry?>(null) }
+    var editableConfirm by remember { mutableStateOf(false) }
+    val saveEditable = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val sheet = editableExport
+        editableExport = null
+        if (uri != null && sheet != null) scope.launch {
+            vaultProgressMessage = context.getString(R.string.editable_png)
+            val ok = onExportEditablePng(sheet, uri)
+            vaultProgressMessage = null
+            vaultResultDialog = context.getString(R.string.editable_png) to
+                context.getString(if (ok) R.string.editable_png_exported else R.string.editable_png_export_error)
+        }
+    }
+    val openEditable = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            vaultProgressMessage = context.getString(R.string.editable_png)
+            val ok = onImportEditablePng(activeCarnetId, uri)
+            vaultProgressMessage = null
+            vaultResultDialog = context.getString(R.string.editable_png) to
+                context.getString(if (ok) R.string.editable_png_imported else R.string.editable_png_import_error)
+        }
+    }
+    if (editableConfirm) {
+        AlertDialog(
+            onDismissRequest = { editableConfirm = false },
+            title = { Text(stringResource(R.string.editable_png)) },
+            text = { Text(stringResource(R.string.editable_png_notice)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    editableConfirm = false
+                    saveEditable.launch("${editableExport?.meta?.title ?: "Esquisse"}.png")
+                }) { Text(stringResource(R.string.editable_png_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editableConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+            shape = RoundedCornerShape(4.dp),
+            tonalElevation = 0.dp,
+        )
+    }
+
     val openJournalLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -622,6 +665,13 @@ fun GalleryScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.editable_png_open)) },
+                                onClick = {
+                                    showImportMenu = false
+                                    openEditable.launch(arrayOf("image/png"))
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_open_journal_archive), color = EsquisseColors.StationeryInk) },
                                 onClick = {
@@ -968,6 +1018,10 @@ fun GalleryScreen(
                             onOpen = { onOpenFeuillet(feuillet) },
                             onTogglePin = { onSetSheetPinned(feuillet.carnetId, feuillet.meta.id, !isPinned) },
                             onRename = { feuilletToRename = feuillet },
+                            onExportEditable = {
+                                editableExport = feuillet
+                                editableConfirm = true
+                            },
                             onEditStyle = { feuilletToStyle = feuillet },
                             onDuplicate = {
                                 onDuplicateFeuillet(feuillet.carnetId, feuillet.meta.id)
@@ -1549,6 +1603,7 @@ private fun FeuilletCard(
     carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
+    onExportEditable: () -> Unit,
     onTogglePin: () -> Unit = {},
     onRename: () -> Unit,
     onEditStyle: () -> Unit,
@@ -1726,6 +1781,13 @@ private fun FeuilletCard(
                             onClick = {
                                 menuExpanded = false
                                 onEditStyle()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.editable_png)) },
+                            onClick = {
+                                menuExpanded = false
+                                onExportEditable()
                             },
                         )
                         DropdownMenuItem(
