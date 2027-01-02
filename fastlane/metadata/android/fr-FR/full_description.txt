@@ -1,12 +1,12 @@
-Un carnet de dessin rapide et libre pour tablette et téléphone Android, pensé pour croquer au doigt comme au stylet sans abonnement, sans publicité et sans connexion Internet. Conçu pour rester fluide y compris sur les tablettes modestes (2 Go de RAM, Android 10+).
+Dessinez au doigt ou au stylet sur tablette et téléphone Android, même sans connexion et même sur une tablette modeste. Esquisse est un carnet de dessin gratuit, sans pub, sans abonnement ni compte. Vos croquis restent sur votre appareil.
 
 DU CROQUIS RAPIDE À L'ATELIER
 
 • Carnets et papiers : formats portrait, carré, A4 ou personnalisé, papiers teintés avec grain et grilles (points, carreaux, isométrique, règle des tiers).
-• 14 brosses naturelles et éditeur : crayon, plume, fusain, encre, aquarelle à mélange pigmentaire, gouache, marqueur, aérographe, estompe, gomme et plus. Créez vos propres brosses.
+• Brosses naturelles et éditeur : crayon, plume, fusain, encre, aquarelle à mélange pigmentaire, gouache, marqueur, aérographe, estompe, gomme et plus. Créez vos propres brosses.
 • Confort tactile et stylet : trait fluide sans latence, lissage adaptatif, pression et inclinaison du stylet, courbe réglable, gomme arrière, bouton du stylet, rejet de paume, pression simulée au doigt et disposition gaucher/droitier.
 • Couleur et référence : palettes personnelles (import/export GIMP .gpl), palette extraite du dessin et image de référence flottante avec zoom et pipette.
-• Mode Atelier complet : calques (opacité, verrou alpha, masques d'écrêtage, 11 modes de fusion, groupes et masques), réglages TSL/contraste/flou, sélection et déformation (affine, 4 coins, maillage, Fluidité), symétrie axiale et radiale, perspective 1 à 3 points, texte, dégradés, motifs, remplissage et animation image par image avec pelure d'oignon.
+• Mode Atelier complet : calques (opacité, verrou alpha, masques d'écrêtage, modes de fusion, groupes et masques), réglages TSL/contraste/flou, sélection et déformation (affine, 4 coins, maillage, Fluidité), symétrie axiale et radiale, perspective 1 à 3 points, texte, dégradés, motifs, remplissage et animation image par image avec pelure d'oignon.
 
 VOS ŒUVRES, EN FORMATS OUVERTS
 
@@ -15,10 +15,10 @@ VOS ŒUVRES, EN FORMATS OUVERTS
 • Navigation intuitive : zoom et rotation à deux doigts, tap à deux doigts pour annuler, trois doigts pour rétablir.
 • Interface en 14 langues (français, anglais, espagnol, allemand, italien, néerlandais, polonais, ukrainien, portugais du Brésil, indonésien, japonais, coréen, chinois simplifié et traditionnel).
 
-ZÉRO PERMISSION, ZÉRO TRACEUR
+CONFIDENTIALITÉ
 
-• Aucune autorisation demandée : ni Internet, ni caméra, ni stockage.
+• Aucune permission Internet. Aucun traceur.
 • Gratuit, sans pub, sans compte. Vos dessins restent sur votre appareil.
 
-Logiciel libre (MPL-2.0) par Pilmil Studio (France).
+Code ouvert (licence MPL-2.0) par Pilmil Studio (France) — gratuit pour toujours.
 Code source : https://github.com/Pilmil-Studio/esquisse

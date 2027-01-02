@@ -1,0 +1,5 @@
+<resources>
+    <string name="review_play">Оцінити Esquisse</string>
+    <string name="review_suggest">Запропонувати покращення</string>
+    <string name="review_dismiss">Закрити</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="review_play">Avaliar Esquisse</string>
+    <string name="review_suggest">Sugerir melhoria</string>
+    <string name="review_dismiss">Fechar</string>
+</resources>

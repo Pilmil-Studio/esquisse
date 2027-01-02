@@ -1,0 +1,17 @@
+@font-face{font-family:Instrument;src:url(../fonts/instrument-sans-latin-wght-normal.woff2)}
+:root{color-scheme:light dark;--paper:#f9f8f6;--ink:#141413;--line:#c9c8c6;--link:#16525e}
+@media(prefers-color-scheme:dark){:root{--paper:#111110;--ink:#f2f0eb;--line:#484846;--link:#8dd3d1}}
+body{margin:auto;max-width:64rem;padding:0 5vw;background:var(--paper);color:var(--ink);font:1.15rem/1.6 Instrument,sans-serif}
+header,footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;padding:1.4rem 0;border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);margin-top:3rem}
+a{color:var(--link);text-underline-offset:.2em}
+h1,h2{font:500 clamp(2.2rem,5vw,4rem)/1.08 Georgia,serif;text-wrap:balance}
+h2{font-size:1.7rem}
+article{display:grid;grid-template-columns:1.3fr 1fr;gap:3rem;align-items:start}
+img{width:100%;height:auto}
+figure{margin:1rem 0}
+figcaption{font-size:.95rem}
+li{margin-bottom:1em}
+aside{border-top:1px solid var(--line);margin-top:2rem}
+aside a{display:block;padding:.65rem 0}
+@media(max-width:720px){article{display:block}figure{max-width:26rem;margin:2rem auto}}

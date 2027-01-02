@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">編集可能なPNG</string>
+  <string name="editable_png_open">編集可能なPNGを開く</string>
+  <string name="editable_png_save">書き出す</string>
+  <string name="editable_png_notice">PNGには非表示レイヤー、取り消した手順、参照、すべての個人用パレットも含まれます。これらのデータはパスワードなしで閲覧できます。書き出し前に他の絵とのリンクを解除してください。</string>
+  <string name="editable_png_exported">編集可能なPNGを保存しました。</string>
+  <string name="editable_png_imported">絵をスケッチブックに追加しました。</string>
+  <string name="editable_png_export_error">書き出せませんでした。ページのサイズとリンクを確認してください。</string>
+  <string name="editable_png_import_error">このPNGには有効な編集可能データがありません。</string>
+</resources>

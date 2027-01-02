@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
 
+# https://esquisse.pilmil.org/llms.txt
+
 Sitemap: https://esquisse.pilmil.org/sitemap.xml

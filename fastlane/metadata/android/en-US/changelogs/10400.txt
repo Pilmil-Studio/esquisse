@@ -1,0 +1,1 @@
+Build a color palette, find brushes with search, and refine selection edges. New tools let you mix pigments and liquify your drawing. Restoring a backup preserves local changes to your palettes.

@@ -191,6 +191,8 @@ fun GalleryScreen(
     onMeasureCarnetBytes: suspend (carnet: CarnetEntry) -> Long,
     onBackupCarnet: suspend (carnet: CarnetEntry, uri: Uri, passphrase: CharArray) -> Result<Unit>,
     onRestoreCarnet: suspend (uri: Uri, passphrase: CharArray) -> Result<CarnetEntry>,
+    onImportEditablePng: suspend (String, Uri) -> Boolean = { _, _ -> false },
+    onExportEditablePng: suspend (FeuilletEntry, Uri) -> Boolean = { _, _ -> false },
     onImportJournal: suspend (carnetId: String, uri: Uri) -> Result<FeuilletEntry>,
     onOpenWithPrompt: (carnetId: String, promptText: String, widthPx: Int, heightPx: Int) -> Unit,
     onExportCarnetPdf: suspend (carnet: CarnetEntry, uri: Uri) -> Boolean = { _, _ -> false },
@@ -289,6 +291,7 @@ fun GalleryScreen(
             pdfBusy = true
             scope.launch {
                 val ok = onExportCarnetPdf(carnet, uri)
+                if (ok) fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
                 pdfBusy = false
                 vaultResultDialog = carnet.meta.title to (if (ok) msgPdfDone else msgPdfFailed)
             }
@@ -296,6 +299,9 @@ fun GalleryScreen(
     }
 
     fun finishBatchExport(title: String, summary: fr.pilmil.esquisse.export.BatchExportSummary) {
+        if (!summary.cancelled && summary.failedCount == 0 && summary.exportedCount > 0) {
+            fr.pilmil.esquisse.feedback.ReviewPrompt.exported(context)
+        }
         fr.pilmil.esquisse.export.StoragePreflight.cleanTempFiles(context.cacheDir)
         batchBusy = false
         batchProgressText = null
@@ -464,6 +470,11 @@ fun GalleryScreen(
         }
     }
 
+    val editablePng = editablePngActions(
+        activeCarnetId, onImportEditablePng, onExportEditablePng,
+        onProgress = { vaultProgressMessage = it },
+        onResult = { vaultResultDialog = it },
+    )
     val openJournalLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -493,6 +504,7 @@ fun GalleryScreen(
             .safeDrawingPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            ReviewInvitation(vaultResultDialog == null)
             // Barre supérieure « Papeterie calme »
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -520,7 +532,6 @@ fun GalleryScreen(
                     }
                 }
 
-                var showImportMenu by remember { mutableStateOf(false) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -557,99 +568,18 @@ fun GalleryScreen(
                             Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk, maxLines = 1)
                         }
                     }
-                    Box {
-                        if (compact) {
-                            IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(
-                                    Icons.Default.FileOpen,
-                                    stringResource(R.string.gallery_import_menu),
-                                    tint = EsquisseColors.StationeryInk,
-                                )
-                            }
-                        } else {
-                            Surface(
-                                color = EsquisseColors.StationerySurface,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(role = Role.Button) { showImportMenu = true },
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.FileOpen,
-                                        contentDescription = null,
-                                        tint = EsquisseColors.StationeryInk,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.gallery_import_menu),
-                                        color = EsquisseColors.StationeryInk,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = showImportMenu,
-                            onDismissRequest = { showImportMenu = false },
-                            containerColor = EsquisseColors.StationeryCard,
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_restore_carnet), color = EsquisseColors.StationeryInk) },
-                                onClick = {
-                                    showImportMenu = false
-                                    openRestoreLauncher.launch(arrayOf("*/*"))
-                                },
-                            )
-                            if (onImportPdf != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.pdf_import_action), color = EsquisseColors.StationeryInk) },
-                                    onClick = {
-                                        showImportMenu = false
-                                        openPdfLauncher.launch(arrayOf("application/pdf"))
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_open_journal_archive), color = EsquisseColors.StationeryInk) },
-                                onClick = {
-                                    showImportMenu = false
-                                    openJournalLauncher.launch(arrayOf("*/*"))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.prov_menu_artist_signature), color = EsquisseColors.StationeryInk) },
-                                onClick = {
-                                    showImportMenu = false
-                                    onOpenArtistIdentity()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.prov_menu_verify_artwork), color = EsquisseColors.StationeryInk) },
-                                onClick = {
-                                    showImportMenu = false
-                                    onOpenVerifyArtwork()
-                                },
-                            )
-                            if (compact) {
-                                HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk) },
-                                    onClick = {
-                                        showImportMenu = false
-                                        openTrash()
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    GalleryImportMenu(
+                        compact = compact,
+                        onRestore = { openRestoreLauncher.launch(arrayOf("*/*")) },
+                        onPdf = if (onImportPdf != null) {
+                            { openPdfLauncher.launch(arrayOf("application/pdf")) }
+                        } else null,
+                        onEditable = editablePng.open,
+                        onJournal = { openJournalLauncher.launch(arrayOf("*/*")) },
+                        onOpenArtistIdentity = onOpenArtistIdentity,
+                        onOpenVerifyArtwork = onOpenVerifyArtwork,
+                        onTrash = ::openTrash,
+                    )
                     if (compact) {
                         IconButton(onClick = { showNewCarnetDialog = true }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Add, stringResource(R.string.carnet_new_button), tint = EsquisseColors.StationeryInk)
@@ -963,6 +893,7 @@ fun GalleryScreen(
                             onOpen = { onOpenFeuillet(feuillet) },
                             onTogglePin = { onSetSheetPinned(feuillet.carnetId, feuillet.meta.id, !isPinned) },
                             onRename = { feuilletToRename = feuillet },
+                            onExportEditable = { editablePng.export(feuillet) },
                             onEditStyle = { feuilletToStyle = feuillet },
                             onDuplicate = {
                                 onDuplicateFeuillet(feuillet.carnetId, feuillet.meta.id)
@@ -1544,6 +1475,7 @@ private fun FeuilletCard(
     carnetLabel: String? = null,
     thumbVersion: Int,
     onOpen: () -> Unit,
+    onExportEditable: () -> Unit,
     onTogglePin: () -> Unit = {},
     onRename: () -> Unit,
     onEditStyle: () -> Unit,
@@ -1721,6 +1653,13 @@ private fun FeuilletCard(
                             onClick = {
                                 menuExpanded = false
                                 onEditStyle()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.editable_png)) },
+                            onClick = {
+                                menuExpanded = false
+                                onExportEditable()
                             },
                         )
                         DropdownMenuItem(
@@ -2571,4 +2510,125 @@ private fun SheetReorderDialog(
         confirmButton = { TextButton(onClick = { onSave(order.map { it.meta.id }) }) { Text(stringResource(R.string.action_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
+}
+
+
+@Composable
+private fun GalleryImportMenu(
+    compact: Boolean,
+    onRestore: () -> Unit,
+    onPdf: (() -> Unit)?,
+    onEditable: () -> Unit,
+    onJournal: () -> Unit,
+    onOpenArtistIdentity: () -> Unit,
+    onOpenVerifyArtwork: () -> Unit,
+    onTrash: () -> Unit,
+) {
+    var showImportMenu by remember { mutableStateOf(false) }
+    val menuShape = RoundedCornerShape(4.dp)
+    Box {
+        if (compact) {
+            IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Default.FileOpen,
+                    stringResource(R.string.gallery_import_menu),
+                    tint = EsquisseColors.StationeryInk,
+                )
+            }
+        } else {
+            Surface(
+                color = EsquisseColors.StationerySurface,
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
+                shape = menuShape,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .border(1.dp, EsquisseColors.StationeryBorder, menuShape)
+                    .clip(menuShape)
+                    .clickable(role = Role.Button) { showImportMenu = true },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileOpen,
+                        contentDescription = null,
+                        tint = EsquisseColors.StationeryInk,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.gallery_import_menu),
+                        color = EsquisseColors.StationeryInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+        DropdownMenu(
+            expanded = showImportMenu,
+            onDismissRequest = { showImportMenu = false },
+            containerColor = EsquisseColors.StationeryCard,
+            shape = menuShape,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_restore_carnet), color = EsquisseColors.StationeryInk) },
+                onClick = {
+                    showImportMenu = false
+                    onRestore()
+                },
+            )
+            if (onPdf != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.pdf_import_action), color = EsquisseColors.StationeryInk) },
+                    onClick = {
+                        showImportMenu = false
+                        onPdf()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.editable_png_open)) },
+                onClick = {
+                    showImportMenu = false
+                    onEditable()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_open_journal_archive), color = EsquisseColors.StationeryInk) },
+                onClick = {
+                    showImportMenu = false
+                    onJournal()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.prov_menu_artist_signature), color = EsquisseColors.StationeryInk) },
+                onClick = {
+                    showImportMenu = false
+                    onOpenArtistIdentity()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.prov_menu_verify_artwork), color = EsquisseColors.StationeryInk) },
+                onClick = {
+                    showImportMenu = false
+                    onOpenVerifyArtwork()
+                },
+            )
+            if (compact) {
+                HorizontalDivider(thickness = 1.dp, color = EsquisseColors.StationeryBorder)
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ux_corbeille_title), color = EsquisseColors.StationeryInk) },
+                    onClick = {
+                        showImportMenu = false
+                        onTrash()
+                    },
+                )
+            }
+        }
+    }
 }

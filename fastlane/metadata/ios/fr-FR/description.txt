@@ -1,4 +1,4 @@
-Un carnet de dessin rapide et libre pour tablette et téléphone, pensé pour croquer au doigt comme au stylet sans abonnement, sans publicité et sans connexion Internet.
+Un carnet de dessin rapide et gratuit pour tablette et téléphone, pensé pour croquer au doigt comme au stylet sans abonnement, sans publicité et sans connexion Internet.
 
 DU CROQUIS RAPIDE À L'ATELIER
 
@@ -19,5 +19,5 @@ ZÉRO PERMISSION, ZÉRO TRACEUR
 
 • Gratuit, sans pub, sans compte. Vos dessins restent sur votre appareil.
 
-Logiciel libre (MPL-2.0) par Pilmil Studio (France).
+Code ouvert (licence MPL-2.0) par Pilmil Studio (France) — gratuit pour toujours.
 Code source : https://github.com/Pilmil-Studio/esquisse

@@ -281,11 +281,11 @@ internal object PhoneScreenshotFixtures {
     }
 
     @Composable
-    fun ColorsSnapshot(french: Boolean) {
+    fun ColorsSnapshot(french: Boolean, paletteName: String? = null) {
         val palettes = listOf(
             UserPalette(
                 id = "demo-pal",
-                name = if (french) "Terres & ocres" else "Earth & Ochre",
+                name = paletteName ?: if (french) "Terres & ocres" else "Earth & Ochre",
                 colors = listOf(
                     0xFFC78A28.toInt(),
                     0xFF9E5A3C.toInt(),

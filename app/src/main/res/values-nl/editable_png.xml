@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">Bewerkbare PNG</string>
+  <string name="editable_png_open">Bewerkbare PNG openen</string>
+  <string name="editable_png_save">Exporteren</string>
+  <string name="editable_png_notice">De PNG bevat ook verborgen lagen, ongedaan gemaakte stappen, referenties en alle persoonlijke paletten. Deze gegevens zijn zonder wachtwoord toegankelijk. Verwijder vóór het exporteren koppelingen naar andere tekeningen.</string>
+  <string name="editable_png_exported">De bewerkbare PNG is opgeslagen.</string>
+  <string name="editable_png_imported">De tekening is toegevoegd aan het schetsboek.</string>
+  <string name="editable_png_export_error">Exporteren mislukt. Controleer het formaat en de koppelingen van het blad.</string>
+  <string name="editable_png_import_error">Deze PNG bevat geen geldige bewerkbare tekening.</string>
+</resources>
