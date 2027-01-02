@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">可编辑 PNG</string>
+  <string name="editable_png_open">打开可编辑 PNG</string>
+  <string name="editable_png_save">导出</string>
+  <string name="editable_png_notice">PNG 还包含隐藏图层、已撤销的步骤、参考资料和所有个人调色板。无需密码即可访问这些数据。导出前请解除与其他绘图的链接。</string>
+  <string name="editable_png_exported">可编辑 PNG 已保存。</string>
+  <string name="editable_png_imported">绘图已添加到速写本。</string>
+  <string name="editable_png_export_error">无法导出。请检查画页尺寸及其链接。</string>
+  <string name="editable_png_import_error">此 PNG 不包含有效的可编辑绘图。</string>
+</resources>

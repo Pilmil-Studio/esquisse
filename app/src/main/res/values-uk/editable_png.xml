@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">Редагований PNG</string>
+  <string name="editable_png_open">Відкрити редагований PNG</string>
+  <string name="editable_png_save">Експортувати</string>
+  <string name="editable_png_notice">PNG також містить приховані шари, скасовані кроки, зразки та всі особисті палітри. Ці дані доступні без пароля. Перед експортом від’єднайте аркуші від інших малюнків.</string>
+  <string name="editable_png_exported">Редагований PNG збережено.</string>
+  <string name="editable_png_imported">Малюнок додано до альбому.</string>
+  <string name="editable_png_export_error">Не вдалося експортувати. Перевірте розмір і зв’язки аркуша.</string>
+  <string name="editable_png_import_error">Цей PNG не містить коректного редагованого малюнка.</string>
+</resources>

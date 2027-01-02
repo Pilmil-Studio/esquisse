@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">可編輯 PNG</string>
+  <string name="editable_png_open">開啟可編輯 PNG</string>
+  <string name="editable_png_save">匯出</string>
+  <string name="editable_png_notice">PNG 也包含隱藏圖層、已復原的步驟、參考資料和所有個人調色盤。無需密碼即可存取這些資料。匯出前請解除與其他圖畫的連結。</string>
+  <string name="editable_png_exported">可編輯 PNG 已儲存。</string>
+  <string name="editable_png_imported">圖畫已加入素描本。</string>
+  <string name="editable_png_export_error">無法匯出。請檢查畫頁大小及其連結。</string>
+  <string name="editable_png_import_error">此 PNG 不含有效的可編輯圖畫。</string>
+</resources>

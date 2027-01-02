@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">PNG modificabile</string>
+  <string name="editable_png_open">Apri PNG modificabile</string>
+  <string name="editable_png_save">Esporta</string>
+  <string name="editable_png_notice">Il PNG contiene anche i livelli nascosti, i passaggi annullati, i riferimenti e tutte le tavolozze personali. Questi dati sono accessibili senza password. Scollega i fogli dagli altri disegni prima di esportare.</string>
+  <string name="editable_png_exported">Il PNG modificabile è stato salvato.</string>
+  <string name="editable_png_imported">Il disegno è stato aggiunto al taccuino.</string>
+  <string name="editable_png_export_error">Esportazione non riuscita. Controlla le dimensioni e i collegamenti del foglio.</string>
+  <string name="editable_png_import_error">Questo PNG non contiene un disegno modificabile valido.</string>
+</resources>

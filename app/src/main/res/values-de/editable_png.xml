@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">Bearbeitbares PNG</string>
+  <string name="editable_png_open">Bearbeitbares PNG öffnen</string>
+  <string name="editable_png_save">Exportieren</string>
+  <string name="editable_png_notice">Das PNG enthält auch ausgeblendete Ebenen, rückgängig gemachte Schritte, Referenzen und alle persönlichen Paletten. Diese Daten sind ohne Passwort zugänglich. Löse vor dem Export Verknüpfungen mit anderen Zeichnungen.</string>
+  <string name="editable_png_exported">Das bearbeitbare PNG wurde gespeichert.</string>
+  <string name="editable_png_imported">Die Zeichnung wurde zum Skizzenbuch hinzugefügt.</string>
+  <string name="editable_png_export_error">Export fehlgeschlagen. Prüfe die Größe und Verknüpfungen des Blatts.</string>
+  <string name="editable_png_import_error">Dieses PNG enthält keine gültige bearbeitbare Zeichnung.</string>
+</resources>

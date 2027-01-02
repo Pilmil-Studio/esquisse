@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">PNG editable</string>
+  <string name="editable_png_open">Abrir PNG editable</string>
+  <string name="editable_png_save">Exportar</string>
+  <string name="editable_png_notice">El PNG también contiene las capas ocultas, los pasos deshechos, las referencias y todas las paletas personales. Se puede acceder a estos datos sin contraseña. Desvincula las hojas de otros dibujos antes de exportar.</string>
+  <string name="editable_png_exported">Se ha guardado el PNG editable.</string>
+  <string name="editable_png_imported">El dibujo se ha añadido al cuaderno.</string>
+  <string name="editable_png_export_error">No se pudo exportar. Comprueba el tamaño y los vínculos de la hoja.</string>
+  <string name="editable_png_import_error">Este PNG no contiene un dibujo editable válido.</string>
+</resources>

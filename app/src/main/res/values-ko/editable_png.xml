@@ -1,0 +1,10 @@
+<resources>
+  <string name="editable_png">편집 가능한 PNG</string>
+  <string name="editable_png_open">편집 가능한 PNG 열기</string>
+  <string name="editable_png_save">내보내기</string>
+  <string name="editable_png_notice">PNG에는 숨긴 레이어, 실행 취소한 단계, 참조 및 모든 개인 팔레트도 포함됩니다. 이 데이터는 암호 없이 열 수 있습니다. 내보내기 전에 다른 그림과의 연결을 해제하세요.</string>
+  <string name="editable_png_exported">편집 가능한 PNG를 저장했습니다.</string>
+  <string name="editable_png_imported">그림을 스케치북에 추가했습니다.</string>
+  <string name="editable_png_export_error">내보낼 수 없습니다. 페이지 크기와 연결 상태를 확인하세요.</string>
+  <string name="editable_png_import_error">이 PNG에 유효한 편집 가능 그림이 없습니다.</string>
+</resources>

@@ -1,10 +1,10 @@
 <resources>
-    <string name="editable_png">PNG modifiable</string>
-    <string name="editable_png_open">Ouvrir un PNG modifiable</string>
-    <string name="editable_png_save">Exporter</string>
-    <string name="editable_png_notice">Le PNG contient aussi les calques masqués, les étapes annulées, les références et toutes les palettes personnelles. Ces données sont accessibles sans mot de passe. Les feuillets liés à un autre dessin doivent être détachés avant export.</string>
-    <string name="editable_png_exported">Le PNG modifiable est enregistré.</string>
-    <string name="editable_png_imported">Le dessin est ajouté au carnet.</string>
-    <string name="editable_png_export_error">Export impossible. Vérifiez la taille du feuillet et ses liens vers d’autres dessins.</string>
-    <string name="editable_png_import_error">Ce PNG ne contient pas de dessin modifiable valide.</string>
+    <string name="editable_png">Editable PNG</string>
+    <string name="editable_png_open">Open an editable PNG</string>
+    <string name="editable_png_save">Export</string>
+    <string name="editable_png_notice">The PNG also contains hidden layers, undone steps, references and all personal palettes. Anyone with the file can access this data without a password. Detach links to other drawings before exporting.</string>
+    <string name="editable_png_exported">The editable PNG was saved.</string>
+    <string name="editable_png_imported">The drawing was added to the sketchbook.</string>
+    <string name="editable_png_export_error">Export failed. Check the page size and its links to other drawings.</string>
+    <string name="editable_png_import_error">This PNG does not contain a valid editable drawing.</string>
 </resources>
