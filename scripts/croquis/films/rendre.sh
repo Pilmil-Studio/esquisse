@@ -25,5 +25,5 @@ for film in Olivier Relief Atelier; do
     npx remotion render build "$film" "$travail/$film.mp4" --browser-executable="${CHROMIUM:-/usr/bin/chromium}" \
         --chrome-mode=chrome-for-testing --concurrency=3 --codec=h264 --crf=16 --pixel-format=yuv420p
     ffmpeg -v error -y -i "$travail/$film.mp4" -vf 'scale=in_range=full:out_range=tv,format=yuv420p' \
-        -c:v libx264 -threads 3 -crf 20 -preset fast -c:a copy -movflags +faststart "$sortie/$film.mp4"
+        -c:v libx264 -threads 3 -crf 20 -preset fast -af "loudnorm=I=-23:TP=-2:LRA=8" -ar 48000 -c:a aac -b:a 192k -movflags +faststart "$sortie/$film.mp4"
 done

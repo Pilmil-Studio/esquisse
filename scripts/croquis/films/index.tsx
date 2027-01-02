@@ -37,7 +37,7 @@ const words = (s: string, t: number, top: number, big = false) => (
       transform: "translateY(" + (1 - ease(t / 13)) * 55 + "px)",
       fontFamily: "B",
       fontWeight: 720,
-      fontSize: big ? 116 : 68,
+      fontSize: big ? 116 : 82,
       lineHeight: 1.04,
       letterSpacing: big ? -5 : -2,
       color: paper,
@@ -197,7 +197,7 @@ const Film = ({ id }: { id: string }) => {
     <AbsoluteFill style={{ background: ink, overflow: "hidden" }}>
       <style>{`@font-face{font-family:B;src:url("${staticFile("bricolage-grotesque-latin-wght-normal.woff2")}")}@font-face{font-family:I;src:url("${staticFile("instrument-sans-latin-wght-normal.woff2")}")}`}</style>
       {content}
-      {(studio ? [60, 132, 204, 288] : [48, 288]).map((k) => (
+      {(studio ? [60, 204, 288] : [48, 288]).map((k) => (
         <Sequence key={k} from={k - 3} durationInFrames={8}>
           <FlashCut duration={8} />
         </Sequence>
