@@ -1,0 +1,24 @@
+# Esquisse
+
+> Offline, free, open-source (MPL-2.0) Android drawing sketchbook by Pilmil Studio. No account, no ads, no trackers, no Internet permission.
+
+- Google Play: https://play.google.com/store/apps/details?id=fr.esquisse.app
+- Source code & APK: https://github.com/Pilmil-Studio/esquisse
+- Website: https://esquisse.pilmil.org/ (FR) · https://esquisse.pilmil.org/en/ (EN)
+- Platform: Android only
+- App languages: 14 locales (FR, EN, DE, ES, ID, IT, JA, KO, NL, PL, PT-BR, UK, ZH-CN, ZH-TW)
+
+## Key features
+
+- Drawing with finger or stylus offline.
+- Layers, color wheel, palettes, and side sliders.
+- Timelapse video export.
+- Local artwork authenticity verification export.
+
+## Free web tools & guides
+
+- [Local Artwork Authenticity Verifier (zero upload)](https://pilmil.org/verifier/) | [EN](https://pilmil.org/en/verifier/)
+- [First drawing guide (FR)](https://esquisse.pilmil.org/premier-dessin.html)
+- [Sources & design choices (FR)](https://esquisse.pilmil.org/sources.html)
+- [Privacy policy (FR)](https://esquisse.pilmil.org/confidentialite.html)
+- [Pilmil Studio overview](https://pilmil.org/llms.txt)
