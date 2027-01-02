@@ -1,5 +1,7 @@
 # Diffusion d’Esquisse 1.4.1
 
+[Scripts à tourner pour TikTok, Instagram Reels et YouTube Shorts](scripts-videos-social.md)
+
 [Films verticaux, légendes et descriptions accessibles](videos/README.md)
 
 Brouillons à soumettre séparément après vérification des doublons et des règles de chaque communauté. Les liens vers les guides supposent leur mise en ligne préalable.
@@ -67,6 +69,12 @@ https://esquisse.pilmil.org/premier-dessin.html
 #Dessin #Android #LogicielLibre
 
 Image à joindre séparément [L’île](../img/tuto-couleurs.webp). Texte alternatif proposé « Deux collines tracées à l’encre sombre, entourées de vagues bleues sur le papier clair. »
+
+## Réseaux vidéo courts
+
+- Films verticaux prêts à diffuser avec leurs [légendes et descriptions accessibles](videos/README.md) — [Olivier.mp4](videos/Olivier.mp4), [Relief.mp4](videos/Relief.mp4) et [Atelier.mp4](videos/Atelier.mp4).
+- [Vidéo de présentation d’Esquisse](../video/esquisse-presentation.mp4).
+- À tourner sur appareil réel — [Dessiner au doigt dans le train](scripts-videos-social.md#dessiner-au-doigt-dans-le-train), [Du mode avion aux calques dans Krita](scripts-videos-social.md#du-mode-avion-aux-calques-dans-krita) et [Ce qu’on a choisi de laisser de côté](scripts-videos-social.md#ce-quon-a-choisi-de-laisser-de-côté).
 
 ## Mesurer les retombées
 
