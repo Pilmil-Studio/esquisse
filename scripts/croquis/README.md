@@ -11,3 +11,9 @@ build-croquis/croquis /tmp/olivier.txt /tmp/doc-olivier docs/marketing/croquis/o
 ```
 
 Pour les captures tablette : importer les `.ora` de `docs/marketing/croquis/` dans l'appli (Importer), puis capturer les écrans dessin, brosses, couleurs et calques sur ces feuillets.
+
+## Films verticaux
+
+Pour refaire les trois montages, utiliser le binaire hôte ci-dessus, Chromium, FFmpeg avec libx264, Node.js 22 et une copie de [Video Shotcraft](https://github.com/Vincentwei1021/video-shotcraft/tree/7c8f06b6720833a48809f2201d8085b78fa4a486) pour son composant FlashCut. Lancer `scripts/croquis/films/rendre.sh /chemin/vers/video-shotcraft build-croquis/croquis` depuis la racine. Le script conserve les intermédiaires dans le répertoire temporaire indiqué au démarrage.
+
+La variable facultative `ESQUISSE_FRAMES` indique un dossier existant où enregistrer une image tous les trois traits. Les compteurs et les étapes de montage correspondent aux deux fichiers de traits actuels. Après modification des dessins, vérifier les nombres de traits et le cadrage avant de diffuser les vidéos.
