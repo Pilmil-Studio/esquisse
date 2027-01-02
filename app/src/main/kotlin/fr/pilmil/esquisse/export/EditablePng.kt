@@ -25,7 +25,7 @@ internal object EditablePng {
     private const val END = 0x49454e44
     private const val SIGNATURE = -8552249625308161526L
     private const val LIMIT = 256L * 1024 * 1024
-    private const val PALETTE_LIMIT = 1024L * 1024
+    private const val JSON_LIMIT = 1024L * 1024
     private const val PALETTES = "palettes.json"
 
     fun export(sheet: FeuilletEntry, paletteFile: File, cache: File, output: OutputStream) {
@@ -75,7 +75,7 @@ internal object EditablePng {
             .filter { (path, file) -> allowed(path) && file.canonicalFile == File(root, path) }
             .take(JournalArchiveFormat.MAX_ENTRIES).toList().toMutableList()
         if (palettes.isFile) {
-            require(palettes.length() <= PALETTE_LIMIT)
+            require(palettes.length() <= JSON_LIMIT)
             UserPalettesStore.decodeBackup(palettes.readText())
             files.add(PALETTES to palettes)
         }
@@ -108,11 +108,11 @@ internal object EditablePng {
 
     private fun restoreDraft(archive: File, draft: FeuilletEntry, repository: LibraryRepository): FeuilletEntry {
         val palettes = unpack(archive, draft.dir)
+        val archivedMeta = repository.readFeuilletMeta(draft.dir, requireValidJson = true)
         val size = requireNotNull(EsquisseFiles.readDocSize(draft.dir.absolutePath))
         require(JournalArchiveFormat.isValidCanvas(size.first, size.second))
-        require(File(draft.dir, "meta.json").isFile)
         require(EsquisseFiles.sheetDependencies(draft.dir.absolutePath).isEmpty())
-        val meta = repository.readFeuilletMeta(draft.dir).copy(
+        val meta = archivedMeta.copy(
             id = draft.meta.id,
             parentId = null,
             widthPx = size.first,
@@ -151,7 +151,7 @@ internal object EditablePng {
                             if (count < 0) break
                             size += count
                             total += count
-                            require(total <= LIMIT && (path != PALETTES || size <= PALETTE_LIMIT))
+                            require(total <= LIMIT && (path !in setOf(PALETTES, "meta.json") || size <= JSON_LIMIT))
                             crc.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }

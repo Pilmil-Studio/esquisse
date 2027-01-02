@@ -1017,12 +1017,13 @@ class LibraryRepository(
         )
     }
 
-    fun readFeuilletMeta(feuilletDir: File): FeuilletMeta {
+    fun readFeuilletMeta(feuilletDir: File, requireValidJson: Boolean = false): FeuilletMeta {
         val file = File(feuilletDir, META_FILE)
         val fallbackTime = feuilletDir.lastModified().takeIf { it > 0L } ?: clockMs()
         val map = runCatching {
             if (file.isFile) SimpleJson.parseObjectOrNull(file.readText(Charsets.UTF_8)) else null
         }.getOrNull()
+        if (requireValidJson) requireNotNull(map) { "meta.json illisible" }
 
         val title = (map?.get("title") as? String)?.takeIf { it.isNotBlank() }
             ?: feuilletDir.name

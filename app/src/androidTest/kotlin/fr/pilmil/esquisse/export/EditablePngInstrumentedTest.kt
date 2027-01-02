@@ -10,10 +10,14 @@ import fr.pilmil.esquisse.library.LibraryRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class EditablePngInstrumentedTest {
@@ -48,6 +52,12 @@ class EditablePngInstrumentedTest {
             val targetRoot = File(root, "destination")
             val target = LibraryRepository(targetRoot)
             val destination = target.createCarnet("Import")
+            val broken = pngWithBrokenMetadata(png, root)
+            assertThrows(IllegalArgumentException::class.java) {
+                broken.inputStream().buffered().use { EditablePng.restore(it, target, destination.meta.id, root) }
+            }
+            assertTrue(target.listFeuillets(destination.meta.id).isEmpty())
+            assertTrue(!File(targetRoot, "palettes.json").exists())
             val restored = png.inputStream().buffered().use { EditablePng.restore(it, target, destination.meta.id, root) }
             assertNotEquals(sheet.meta.id, restored.meta.id)
             assertEquals(palettes, UserPalettesStore(File(targetRoot, "palettes.json")).load())
@@ -62,6 +72,39 @@ class EditablePngInstrumentedTest {
             assertEquals(1, target.listFeuillets(destination.meta.id).size)
         } finally {
             root.deleteRecursively()
+        }
+    }
+
+    private fun pngWithBrokenMetadata(png: File, root: File): File {
+        val archive = File(root, "source.zip")
+        archive.outputStream().use { output ->
+            png.inputStream().buffered().use { EditablePng.extractProject(it, output) }
+        }
+        val invalid = File(root, "broken.zip")
+        ZipFile(archive).use { source ->
+            ZipOutputStream(invalid.outputStream()).use { output ->
+                for (entry in source.entries()) {
+                    output.putNextEntry(ZipEntry(entry.name))
+                    if (entry.name == "v1/meta.json") {
+                        output.write("{".toByteArray())
+                    } else {
+                        source.getInputStream(entry).use { it.copyTo(output) }
+                    }
+                    output.closeEntry()
+                }
+            }
+        }
+        val raster = File(root, "raster.png")
+        val bitmap = checkNotNull(BitmapFactory.decodeFile(png.path))
+        try {
+            raster.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+        return File(root, "broken.png").apply {
+            outputStream().use { output ->
+                raster.inputStream().buffered().use { EditablePng.attachProject(it, output, invalid) }
+            }
         }
     }
 

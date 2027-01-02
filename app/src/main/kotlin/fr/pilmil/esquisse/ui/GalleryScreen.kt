@@ -2525,6 +2525,7 @@ private fun GalleryImportMenu(
     onTrash: () -> Unit,
 ) {
     var showImportMenu by remember { mutableStateOf(false) }
+    val menuShape = RoundedCornerShape(4.dp)
     Box {
         if (compact) {
             IconButton(onClick = { showImportMenu = true }, modifier = Modifier.size(48.dp)) {
@@ -2537,11 +2538,13 @@ private fun GalleryImportMenu(
         } else {
             Surface(
                 color = EsquisseColors.StationerySurface,
-                shape = RoundedCornerShape(20.dp),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
+                shape = menuShape,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .border(1.dp, EsquisseColors.StationeryBorder, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
+                    .border(1.dp, EsquisseColors.StationeryBorder, menuShape)
+                    .clip(menuShape)
                     .clickable(role = Role.Button) { showImportMenu = true },
             ) {
                 Row(
@@ -2568,6 +2571,9 @@ private fun GalleryImportMenu(
             expanded = showImportMenu,
             onDismissRequest = { showImportMenu = false },
             containerColor = EsquisseColors.StationeryCard,
+            shape = menuShape,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_restore_carnet), color = EsquisseColors.StationeryInk) },
