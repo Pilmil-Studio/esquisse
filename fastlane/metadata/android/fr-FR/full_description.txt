@@ -1,4 +1,4 @@
-Dessinez au doigt ou au stylet sur tablette et téléphone Android, même sans connexion. Esquisse est un carnet de dessin libre, gratuit, sans publicité ni compte. Vos croquis restent sur votre appareil.
+Dessinez au doigt ou au stylet sur tablette et téléphone Android, même sans connexion et même sur une tablette modeste. Esquisse est un carnet de dessin gratuit, sans pub, sans abonnement ni compte. Vos croquis restent sur votre appareil.
 
 DU CROQUIS RAPIDE À L'ATELIER
 
@@ -20,5 +20,5 @@ CONFIDENTIALITÉ
 • Aucune permission Internet. Aucun traceur.
 • Gratuit, sans pub, sans compte. Vos dessins restent sur votre appareil.
 
-Logiciel libre (MPL-2.0) par Pilmil Studio (France).
+Code ouvert (licence MPL-2.0) par Pilmil Studio (France) — gratuit pour toujours.
 Code source : https://github.com/Pilmil-Studio/esquisse

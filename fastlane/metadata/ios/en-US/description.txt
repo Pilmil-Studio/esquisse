@@ -1,4 +1,4 @@
-A fast, free, open-source sketchbook for tablets and phones, built for drawing with your finger or a stylus — no subscription, no ads and no Internet connection.
+A fast, free sketchbook for tablets and phones, built for drawing with your finger or a stylus — no subscription, no ads and no Internet connection.
 
 FROM QUICK SKETCH TO FULL STUDIO
 
@@ -19,5 +19,5 @@ ZERO PERMISSIONS, ZERO TRACKERS
 
 • Free, no ads, no account. Your drawings stay on your device.
 
-Free and open source (MPL-2.0) by Pilmil Studio (France).
+Open source (MPL-2.0) by Pilmil Studio (France) — free for good.
 Source code: https://github.com/Pilmil-Studio/esquisse

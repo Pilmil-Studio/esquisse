@@ -1,4 +1,4 @@
-Draw with your finger or a stylus on an Android tablet or phone, even offline. Esquisse is a free, open-source sketchbook with no ads or accounts. Your sketches stay on your device.
+Draw with your finger or a stylus on an Android tablet or phone, even offline and even on modest hardware. Esquisse is a free sketchbook with no ads, no subscription and no account. Your sketches stay on your device.
 
 FROM QUICK SKETCH TO FULL STUDIO
 
@@ -20,5 +20,5 @@ PRIVACY
 • No Internet permission. No trackers.
 • Free, no ads, no account. Your drawings stay on your device.
 
-Free and open source (MPL-2.0) by Pilmil Studio (France).
+Open source (MPL-2.0) by Pilmil Studio (France) — free for good.
 Source code: https://github.com/Pilmil-Studio/esquisse

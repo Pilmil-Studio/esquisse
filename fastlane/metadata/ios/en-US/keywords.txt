@@ -1,1 +1,1 @@
-sketchbook,drawing,sketch,stylus,illustration,offline,canvas,open source
+sketchbook,drawing,sketch,stylus,illustration,offline,canvas,free,layers
